@@ -2,7 +2,8 @@
 # procd-сервис openwrt-bot — Telegram-бот управления роутером.
 # Ходит в Telegram через VPN-socks (HTTPS_PROXY задаётся в env-файле).
 # Bootstrap'ит собственные nft-таблицы бота (inet и netdev openwrt_bot)
-# при старте — fw4 не трогаем, без reload (безопасно для SSH).
+# при старте. fw4 не пересобираем (без reload — безопасно для SSH); в inet fw4
+# трогаем только остатки старой схемы (migrate_legacy_fw4).
 
 USE_PROCD=1
 START=95
@@ -53,20 +54,39 @@ ensure_nft() {
         nft add rule $NFT_TABLE $NFT_CHAIN ether saddr @$NFT_DIRECT_SET meta mark set 0xff
 }
 
-# Переезд ≤2026-07: раньше сеты/правила бана жили в inet fw4. Сносим остатки
-# старых установок, чтобы при живом апгрейде в fw4 не остались сеты-двойники.
-# После reboot остатков не бывает (fw4 строится из uci) и всё это no-op;
-# удалить функцию, когда переедут все роутеры.
-cleanup_legacy_fw4() {
-    # forward-drop старой схемы: nft удаляет правила только по handle
-    for h in $(nft -a list chain inet fw4 forward 2>/dev/null \
-               | sed -n 's/.*@banned_macs drop # handle \([0-9][0-9]*\)$/\1/p'); do
-        nft delete rule inet fw4 forward handle "$h"
+# Переезд ≤2026-07: раньше сеты/правила бана жили в inet fw4. При живом
+# апгрейде переносим элементы старых сетов в новые (иначе апгрейд молча снял бы
+# все баны и vpn-обходы) и сносим остатки, чтобы в fw4 не было двойников.
+# Вызывать ПОСЛЕ ensure_nft: принимающие сеты должны уже существовать. Перенос
+# не удался — старое не трогаем: его правила продолжают работать.
+# Остатки даёт только живой апгрейд (после reboot fw4 строится из uci) — если
+# только их не воссоздаёт include в /etc/nftables.d/: fw4 подключает его при
+# каждом reload, такой файл удалять руками. Удалить функцию, когда переедут все
+# роутеры.
+LEGACY_TABLE="inet fw4"
+migrate_legacy_fw4() {
+    local s macs h
+    for s in $NFT_SET $NFT_DIRECT_SET; do
+        # Длинный список elements nft переносит на несколько строк — MAC'и
+        # выбираем по шаблону, а не по разметке `elements = { … }`.
+        macs=$(nft list set $LEGACY_TABLE $s 2>/dev/null \
+               | grep -oE '([0-9a-f]{2}:){5}[0-9a-f]{2}' | tr '\n' ',')
+        [ -z "$macs" ] && continue
+        nft add element $NFT_TABLE $s "{ ${macs%,} }" || {
+            echo "openwrt-bot: не перенёс $s из $LEGACY_TABLE — старую схему не трогаю"
+            return 1
+        }
     done
-    nft flush chain inet fw4 ban_prerouting 2>/dev/null
-    nft delete chain inet fw4 ban_prerouting 2>/dev/null
-    nft delete set inet fw4 banned_macs 2>/dev/null
-    nft delete set inet fw4 vpn_direct_macs 2>/dev/null
+    # forward-drop старой схемы: nft удаляет правила только по handle
+    for h in $(nft -a list chain $LEGACY_TABLE forward 2>/dev/null \
+               | sed -n "s/.*@$NFT_SET drop # handle \([0-9][0-9]*\)\$/\1/p"); do
+        nft delete rule $LEGACY_TABLE forward handle "$h"
+    done
+    nft flush chain $LEGACY_TABLE $NFT_CHAIN 2>/dev/null
+    nft delete chain $LEGACY_TABLE $NFT_CHAIN 2>/dev/null
+    nft delete set $LEGACY_TABLE $NFT_SET 2>/dev/null
+    nft delete set $LEGACY_TABLE $NFT_DIRECT_SET 2>/dev/null
+    return 0  # сносы выше — best effort: отсутствие остатков не ошибка
 }
 
 # Лимиты скорости per-device (/limit в боте). Family netdev обязателен: download
@@ -99,8 +119,8 @@ ensure_nft_rate() {
 start_service() {
     [ -f "$ENV_FILE" ] || { echo "openwrt-bot: нет $ENV_FILE — создай из openwrt-bot.env.example"; return 1; }
     [ -x "$PROG" ]     || { echo "openwrt-bot: нет $PROG"; return 1; }
-    cleanup_legacy_fw4
     ensure_nft
+    migrate_legacy_fw4
     ensure_nft_rate
 
     procd_open_instance
