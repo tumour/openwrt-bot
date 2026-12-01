@@ -71,7 +71,7 @@ linters:
       # Ответы хендлера через tele.Context (Send/Respond/Edit): middleware.Log
       # уже пишет в лог команду рядом с ошибкой — обёртка дублировала бы контекст.
       ignore-sig-regexps:
-        - ^func \(gopkg\.in/telebot\.v3\.Context\)\.
+        - ^func \(gopkg\.in/telebot\.v4\.Context\)\.
     mnd:
       # 2 — половина/пара («полсекунды трафика», «MAC и лимит»): именованная
       # константа two хуже читается, чем сама двойка.

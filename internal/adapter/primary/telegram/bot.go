@@ -1,4 +1,4 @@
-// Package telegram — driving adapter, инкапсулирует работу с Telegram (telebot.v3).
+// Package telegram — driving adapter, инкапсулирует работу с Telegram (telebot.v4).
 // Внешние слои (cmd/bot/main.go) знают только NewBot и Run — никаких ссылок на tele.
 package telegram
 
@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/handler"
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/middleware"
@@ -219,7 +219,7 @@ func (l *connectLog) report(logger *slog.Logger, err error, delay time.Duration)
 // telebot нет stopClient, т.е. сам Raw неотменяем (только таймаут клиента,
 // 1 мин) — гоняем его в горутине и бросаем при отмене: горутина доживёт в
 // фоне не дольше таймаута, а процесс выходит сразу. Формат ответа — паритет
-// с telebot getMe (api.go): struct{ Result *User }.
+// с telebot getMe (bot_raw.go): struct{ Result *User }.
 func (b *Bot) probeGetMe(ctx context.Context) (*tele.User, error) {
 	type result struct {
 		user *tele.User

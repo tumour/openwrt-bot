@@ -3,7 +3,7 @@ package middleware
 import (
 	"context"
 
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 )
 
 // Ключ, под которым в telebot.Context лежит базовый context приложения.

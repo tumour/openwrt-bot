@@ -5,7 +5,7 @@ package middleware
 import (
 	"log/slog"
 
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 )
 
 // Auth пропускает только сообщения от user ID из whitelist'а (отправитель,

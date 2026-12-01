@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"time"
 
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 )
 
 // Log пишет каждое обработанное обращение (после Auth, поэтому только от своих)

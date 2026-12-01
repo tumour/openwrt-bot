@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"testing"
 
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 )
 
 // fakeCtx — минимальный мок tele.Context: интерфейс огромный, поэтому embed'им

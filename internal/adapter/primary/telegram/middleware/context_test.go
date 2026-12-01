@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 )
 
 // newTeleContext — telebot.Context без сети (Offline) для юнит-тестов.

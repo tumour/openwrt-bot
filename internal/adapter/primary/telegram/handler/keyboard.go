@@ -1,6 +1,6 @@
 package handler
 
-import tele "gopkg.in/telebot.v3"
+import tele "gopkg.in/telebot.v4"
 
 // Постоянная reply-клавиатура. Живёт в handler (а не в router): раскладка —
 // часть UI-ответа, и хендлеры прикрепляют её к текстовым ответам (см. answer);

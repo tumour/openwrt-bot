@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 )
 
 // testLogger — slog в никуда: тестам важен поток управления, не вывод.
@@ -324,4 +324,29 @@ func TestPoller_FloodRespectsRetryAfter(t *testing.T) {
 
 	close(stop)
 	waitDone(t, done, 2*time.Second, "Poll не завершился после close(stop)")
+}
+
+// Сетевая ошибка не должна нести токен: net/http кладёт в неё полный URL
+// (…/bot<TOKEN>/getUpdates), а поллер пишет её в лог при каждом обрыве —
+// logread читается из LuCI. С telebot v4 токен вырезается; тест страхует от
+// регресса (откат версии, свой транспорт мимо telebot).
+func TestPoller_NetworkErrorHidesToken(t *testing.T) {
+	const secret = "AAHsecretPART-of_token"
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close() // порт освобождён — запрос получит connection refused
+
+	b, err := tele.NewBot(tele.Settings{Token: "123456:" + secret, URL: url, Offline: true})
+	if err != nil {
+		t.Fatalf("tele.NewBot: %v", err)
+	}
+	p := newResilientPoller(testLogger(), new(atomic.Bool))
+
+	_, err = p.getUpdates(b)
+	if err == nil {
+		t.Fatal("getUpdates() = nil на закрытом порту, ждём сетевую ошибку")
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Errorf("токен в тексте ошибки: %v", err)
+	}
 }

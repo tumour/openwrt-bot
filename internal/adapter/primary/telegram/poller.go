@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 )
 
 // resilientPoller — long-poller с экспоненциальным backoff и state-transition
@@ -142,7 +142,7 @@ func sleep(stop <-chan struct{}, d time.Duration) bool {
 	}
 }
 
-// getUpdates — паритет с telebot getUpdates (api.go): те же параметры и формат
+// getUpdates — паритет с telebot getUpdates (bot_raw.go): те же параметры и формат
 // ответа. allowed_updates не передаём — эквивалент nil-слайса у LongPoller
 // (Telegram использует дефолтный набор).
 func (p *resilientPoller) getUpdates(b *tele.Bot) ([]tele.Update, error) {
