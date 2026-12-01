@@ -37,7 +37,7 @@ func (e *ExecError) Error() string {
 }
 
 // Unwrap отдаёт исходную ошибку — errors.Is(err, exec.ErrNotFound) работает
-// сквозь ExecError (на этом стоит librespeed-адаптер).
+// сквозь ExecError (отсутствующая утилита отличима от её падения).
 func (e *ExecError) Unwrap() error { return e.Err }
 
 // ExecRunner — продакшен-реализация через os/exec. Возвращает stdout как []byte,

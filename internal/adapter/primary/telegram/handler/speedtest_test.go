@@ -40,6 +40,8 @@ type speedCtx struct {
 func (c *speedCtx) Bot() tele.API             { return c.bot }
 func (c *speedCtx) Recipient() tele.Recipient { return &tele.User{ID: 1} }
 
+var errBoom = errors.New("boom")
+
 type stubSpeed struct {
 	res network.SpeedResult
 	err error
@@ -57,8 +59,8 @@ func TestSpeedTest_ResultReplacesInterim(t *testing.T) {
 		wantErr error
 		want    string // подстрока итогового сообщения
 	}{
-		{"tool missing", stubSpeed{err: network.ErrToolMissing}, network.ErrToolMissing, "librespeed-cli не установлен"},
-		{"ok", stubSpeed{res: network.SpeedResult{DownloadMbps: 93.4, UploadMbps: 41.2}}, nil, "93"},
+		{"ошибка замера", stubSpeed{err: errBoom}, errBoom, "не удалось замерить"},
+		{"ok", stubSpeed{res: network.SpeedResult{DownloadMbps: 93.4, LatencyMs: 14}}, nil, "93"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

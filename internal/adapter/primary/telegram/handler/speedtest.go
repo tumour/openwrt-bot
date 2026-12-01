@@ -14,7 +14,7 @@ import (
 )
 
 // SpeedTest — handler для /speedtest. Отличается от остальных двумя вещами:
-//  1. Замер длится десятки секунд → свой таймаут много больше общего handlerTimeout.
+//  1. Замер длится секунды-десятки секунд → свой таймаут больше общего handlerTimeout.
 //  2. Сразу шлём «⏳ замеряю…» — пользователь видит, что бот не завис; итог
 //     приходит новым сообщением, а «⏳» удаляется (почему не Edit — см. Handle).
 type SpeedTest struct {
@@ -25,16 +25,16 @@ func NewSpeedTest(uc *network.RunSpeedTest) *SpeedTest {
 	return &SpeedTest{uc: uc}
 }
 
-// speedtestTimeout — потолок на весь замер (download + upload + ping). librespeed
-// обычно укладывается в 30-60с; берём с запасом.
-const speedtestTimeout = 90 * time.Second
+// speedtestTimeout — потолок на весь замер: список файлов + выборка (сама
+// выборка ограничена адаптером ~10 с) + рукопожатия, с запасом.
+const speedtestTimeout = 30 * time.Second
 
 func (h *SpeedTest) Handle(c tele.Context) error {
 	// Не Edit «⏳» результатом: Telegram отказывает в правке сообщения с
 	// reply-клавиатурой («message can't be edited»), а клавиатура обязана ехать
 	// с каждым текстовым ответом (см. answer). Поэтому «⏳» — без клавиатуры,
 	// итог — новым сообщением через answer, «⏳» затем удаляем.
-	interim, err := c.Bot().Send(c.Recipient(), "⏳ Замеряю скорость канала, ~30–60 с…")
+	interim, err := c.Bot().Send(c.Recipient(), "⏳ Замеряю скорость канала, ~10 с…")
 	if err != nil {
 		return fmt.Errorf("/speedtest: send: %w", err)
 	}
@@ -44,11 +44,7 @@ func (h *SpeedTest) Handle(c tele.Context) error {
 
 	out, err := h.uc.Execute(ctx, network.RunSpeedTestInput{})
 	if err != nil {
-		text := "⚠ не удалось замерить скорость"
-		if errors.Is(err, network.ErrToolMissing) {
-			text = "⚠ librespeed-cli не установлен на роутере — поставь: apk add librespeed-cli"
-		}
-		return errors.Join(fmt.Errorf("/speedtest: %w", err), replaceInterim(c, interim, text))
+		return errors.Join(fmt.Errorf("/speedtest: %w", err), replaceInterim(c, interim, "⚠ не удалось замерить скорость"))
 	}
 	return replaceInterim(c, interim, presenter.SpeedTest(out.Result), tele.ModeHTML)
 }

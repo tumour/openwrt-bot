@@ -17,13 +17,7 @@ func (s stubSpeedTestPort) Measure(_ context.Context) (SpeedResult, error) {
 }
 
 func TestRunSpeedTest_Execute_OK(t *testing.T) {
-	want := SpeedResult{
-		DownloadMbps: 95.4,
-		UploadMbps:   42.1,
-		PingMs:       8.3,
-		JitterMs:     1.2,
-		Server:       "Moscow, RU",
-	}
+	want := SpeedResult{DownloadMbps: 95.4, LatencyMs: 8.3, Server: "mirror.yandex.ru"}
 	uc := NewRunSpeedTest(stubSpeedTestPort{res: want})
 
 	got, err := uc.Execute(context.Background(), RunSpeedTestInput{})

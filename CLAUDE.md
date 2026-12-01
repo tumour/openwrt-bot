@@ -33,7 +33,7 @@ Hexagonal / Ports & Adapters. Подробности и пошаговый ре�
 - `internal/adapter/primary/telegram/` — driving: middleware (auth-whitelist, log, base-context) → handler → use case → presenter.
 - `internal/adapter/primary/httpapi/` — driving №2: локальный HTTP API для LuCI-панели поверх тех же use cases. Primary-адаптеры друг о друге не знают — единственная связь (`TelegramUp: bot.Connected`) живёт в composition root.
 - `luci-app-openwrt-bot/` — LuCI-панель (раскладка LuCI-feed: `htdocs/` + `root/`): rpcd ucode-плагин `luci.openwrt-bot` (тумблеры через exec + прокси в HTTP API через `uclient-fetch --no-proxy`; НЕ ucode-uclient — вложенный uloop в процессе rpcd опасен), ACL, меню, JS-вьюха. Контракт — `luci-app-openwrt-bot/API.md`. Go-код панель не знает.
-- `internal/adapter/secondary/{nftables,ubus,dhcp,thermal,librespeed,system,schedule}/` — driven: реализации портов через exec/чтение файлов; `schedule` — обёртка таймерного движка под порт `timer.SchedulerPort` (трансляция generic↔domain типов и ошибок).
+- `internal/adapter/secondary/{nftables,ubus,dhcp,thermal,yandexmirror,system,schedule}/` — driven: реализации портов через exec/чтение файлов/HTTP; `yandexmirror` — /speedtest скачиванием ISO Ubuntu с CDN зеркала Яндекса (напрямую, мимо `HTTPS_PROXY`); `schedule` — обёртка таймерного движка под порт `timer.SchedulerPort` (трансляция generic↔domain типов и ошибок).
 - `internal/platform/` — config (caarlos0/env), logger (slog), graceful shutdown, `scheduler` (обобщённый таймерный движок `Scheduler[J]` — domain-agnostic, как rungroup).
 - `cmd/bot/main.go` — единственный composition root (паттерн `main → run() error`). Никто больше не создаёт свои зависимости сам.
 

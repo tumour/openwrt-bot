@@ -11,12 +11,12 @@ import (
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram"
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/handler"
 	"github.com/tumour/openwrt-bot/internal/adapter/secondary/dhcp"
-	"github.com/tumour/openwrt-bot/internal/adapter/secondary/librespeed"
 	"github.com/tumour/openwrt-bot/internal/adapter/secondary/nftables"
 	"github.com/tumour/openwrt-bot/internal/adapter/secondary/schedule"
 	"github.com/tumour/openwrt-bot/internal/adapter/secondary/system"
 	"github.com/tumour/openwrt-bot/internal/adapter/secondary/thermal"
 	"github.com/tumour/openwrt-bot/internal/adapter/secondary/ubus"
+	"github.com/tumour/openwrt-bot/internal/adapter/secondary/yandexmirror"
 	"github.com/tumour/openwrt-bot/internal/app/device"
 	"github.com/tumour/openwrt-bot/internal/app/network"
 	"github.com/tumour/openwrt-bot/internal/app/status"
@@ -72,7 +72,7 @@ func run() error {
 	// br-lan); скелет так же создаёт init.d, бот — только limit-объекты и элементы map.
 	nftLimits := nftables.NewRateLimiter(runner, "netdev openwrt_bot")
 	dhcpClient := dhcp.NewClient(fileReader, cfg.DhcpLeasesPath)
-	speedClient := librespeed.NewClient(runner, cfg.SpeedTestServerID)
+	speedClient := yandexmirror.NewClient(yandexmirror.ListURL)
 	sysClock := system.NewClock()
 
 	// 5. Use cases (выше). Каждый получает порты через конструктор.
