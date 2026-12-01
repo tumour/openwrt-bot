@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"sync/atomic"
@@ -20,19 +21,30 @@ import (
 // безусловно и может навсегда заблокировать Stop.
 type resilientPoller struct {
 	timeout time.Duration // server-side long-poll timeout для getUpdates
-	// lastUpdateID читается/пишется только горутиной Poll (как у LongPoller) —
-	// мьютекс не нужен.
+	// lastUpdateID и эпизоды offline/flooding читаются/пишутся только горутиной
+	// Poll (как lastUpdateID у LongPoller) — мьютекс не нужен.
 	lastUpdateID int
-	backoff      backoff // тесты инжектят малые значения
+	// offline/flooding — открытые эпизоды для state-transition логов: Warn/Info
+	// один раз на эпизод, повторы — Debug, иначе ночь без VPN или затяжной
+	// шторм 429 вымывают 64КБ-кольцо logread.
+	offline, flooding bool
+	backoff           backoff // тесты инжектят малые значения
 	// connected — состояние Telegram-канала, принадлежит telegram.Bot (его API
 	// Connected); поллер лишь переключает его в state-transition точках.
 	connected *atomic.Bool
 	logger    *slog.Logger
 }
 
+const (
+	// longPollTimeout — сколько Telegram держит getUpdates без апдейтов.
+	longPollTimeout = 10 * time.Second
+	// canceledRetryDelay — пауза после отмены Raw (см. retryDelay).
+	canceledRetryDelay = time.Second
+)
+
 func newResilientPoller(logger *slog.Logger, connected *atomic.Bool) *resilientPoller {
 	return &resilientPoller{
-		timeout:   10 * time.Second,
+		timeout:   longPollTimeout,
 		backoff:   newBackoff(),
 		connected: connected,
 		logger:    logger,
@@ -41,7 +53,6 @@ func newResilientPoller(logger *slog.Logger, connected *atomic.Bool) *resilientP
 
 // Poll реализует tele.Poller: крутит getUpdates до закрытия stop.
 func (p *resilientPoller) Poll(b *tele.Bot, dest chan tele.Update, stop chan struct{}) {
-	var offline, flooding bool // эпизоды: state-transition логи, не каждая итерация
 	for {
 		select {
 		case <-stop:
@@ -51,74 +62,14 @@ func (p *resilientPoller) Poll(b *tele.Bot, dest chan tele.Update, stop chan str
 
 		updates, err := p.getUpdates(b)
 		if err != nil {
-			// Отмена Raw через stopClient = идёт Stop(): не логируем и не спим,
-			// ждём закрытия stop (Start закроет его сразу после confirm).
-			// Страховочный time.After — чтобы теоретическая отмена не из Stop
-			// не превратилась в busy-loop.
-			if errors.Is(err, context.Canceled) {
-				select {
-				case <-stop:
-					return
-				case <-time.After(time.Second):
-				}
-				continue
-			}
-
-			// 429 — канал жив (сервер ответил), Telegram лишь просит паузу:
-			// это не оффлайн, а если мы БЫЛИ в оффлайне — это восстановление,
-			// и сетевой backoff больше неактуален (иначе эскалированные 60s
-			// пережили бы восстановление и растянули следующий свежий обрыв).
-			if flood, ok := errors.AsType[tele.FloodError](err); ok && flood.RetryAfter > 0 {
-				if offline {
-					p.connected.Store(true)
-					p.logger.Info("telegram снова доступен")
-					offline = false
-				}
-				p.backoff.reset()
-				delay := time.Duration(flood.RetryAfter) * time.Second
-				// Как и оффлайн: Info один раз на эпизод, повторы — Debug,
-				// иначе затяжной шторм 429 вымывает кольцо logread.
-				if !flooding {
-					p.logger.Info("telegram rate limit, жду", "retry_after", delay)
-					flooding = true
-				} else {
-					p.logger.Debug("telegram всё ещё rate limit", "retry_after", delay)
-				}
-				select {
-				case <-stop:
-					return
-				case <-time.After(delay):
-				}
-				continue
-			}
-			flooding = false
-
-			delay := p.backoff.next()
-			// State-transition: Warn один раз при уходе в оффлайн, повторы —
-			// Debug, иначе ночь без VPN вымывает 64КБ-кольцо logread.
-			if !offline {
-				p.connected.Store(false)
-				p.logger.Warn("telegram недоступен, ухожу в retry", "err", err)
-				offline = true
-			} else {
-				p.logger.Debug("telegram всё ещё недоступен", "err", err, "retry_in", delay)
-			}
-			select {
-			case <-stop:
+			if !sleep(stop, p.retryDelay(err)) {
 				return
-			case <-time.After(delay):
 			}
 			continue
 		}
 
-		if offline {
-			p.connected.Store(true)
-			p.logger.Info("telegram снова доступен")
-			offline = false
-		}
-		flooding = false
-		p.backoff.reset()
-
+		p.markOnline()
+		p.flooding = false
 		for _, u := range updates {
 			p.lastUpdateID = u.ID
 			select {
@@ -132,6 +83,65 @@ func (p *resilientPoller) Poll(b *tele.Bot, dest chan tele.Update, stop chan str
 	}
 }
 
+// retryDelay разбирает ошибку getUpdates, ведёт state-transition логи и
+// возвращает паузу до следующей попытки.
+func (p *resilientPoller) retryDelay(err error) time.Duration {
+	// Отмена Raw через stopClient = идёт Stop(): не логируем, ждём закрытия stop
+	// (Start закроет его сразу после confirm). Пауза — страховка, чтобы
+	// теоретическая отмена не из Stop не превратилась в busy-loop.
+	if errors.Is(err, context.Canceled) {
+		return canceledRetryDelay
+	}
+
+	// 429 — канал жив (сервер ответил), Telegram лишь просит паузу: это не
+	// оффлайн, а если мы БЫЛИ в оффлайне — это восстановление, и сетевой backoff
+	// больше неактуален (иначе эскалированные 60s пережили бы восстановление и
+	// растянули следующий свежий обрыв).
+	if flood, ok := errors.AsType[tele.FloodError](err); ok && flood.RetryAfter > 0 {
+		p.markOnline()
+		delay := time.Duration(flood.RetryAfter) * time.Second
+		if !p.flooding {
+			p.logger.Info("telegram rate limit, жду", "retry_after", delay)
+			p.flooding = true
+		} else {
+			p.logger.Debug("telegram всё ещё rate limit", "retry_after", delay)
+		}
+		return delay
+	}
+	p.flooding = false
+
+	delay := p.backoff.next()
+	if !p.offline {
+		p.connected.Store(false)
+		p.logger.Warn("telegram недоступен, ухожу в retry", "err", err)
+		p.offline = true
+	} else {
+		p.logger.Debug("telegram всё ещё недоступен", "err", err, "retry_in", delay)
+	}
+	return delay
+}
+
+// markOnline — сервер ответил: закрываем оффлайн-эпизод и сбрасываем сетевой
+// backoff (следующий свежий обрыв начнёт с минимальной паузы).
+func (p *resilientPoller) markOnline() {
+	if p.offline {
+		p.connected.Store(true)
+		p.logger.Info("telegram снова доступен")
+		p.offline = false
+	}
+	p.backoff.reset()
+}
+
+// sleep ждёт d или закрытия stop; false — stop закрыт, пора выходить.
+func sleep(stop <-chan struct{}, d time.Duration) bool {
+	select {
+	case <-stop:
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+
 // getUpdates — паритет с telebot getUpdates (api.go): те же параметры и формат
 // ответа. allowed_updates не передаём — эквивалент nil-слайса у LongPoller
 // (Telegram использует дефолтный набор).
@@ -142,13 +152,13 @@ func (p *resilientPoller) getUpdates(b *tele.Bot) ([]tele.Update, error) {
 	}
 	data, err := b.Raw("getUpdates", params)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("getUpdates: %w", err)
 	}
 	var resp struct {
-		Result []tele.Update
+		Result []tele.Update `json:"result"`
 	}
 	if err := json.Unmarshal(data, &resp); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("getUpdates: parse response: %w", err)
 	}
 	return resp.Result, nil
 }

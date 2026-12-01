@@ -12,9 +12,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	tele "gopkg.in/telebot.v3"
+
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/handler"
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/middleware"
-	tele "gopkg.in/telebot.v3"
 )
 
 // Config — настройки бота. Tokенов мы тут не валидируем (это работа config layer).
@@ -43,8 +44,10 @@ type Bot struct {
 	connected atomic.Bool
 
 	// runCtx — базовый ctx из Run. Пишется один раз ДО старта поллера
-	// (go-statement даёт happens-before), читается track-middleware.
-	runCtx context.Context
+	// (go-statement даёт happens-before), читается track-middleware. Хранить
+	// ctx в структуре здесь — единственный способ: telebot зовёт middleware
+	// без нашего ctx, а handlers обязаны наследовать отмену от Run.
+	runCtx context.Context //nolint:containedctx // см. комментарий выше
 	// wg учитывает in-flight handlers: telebot запускает каждый в горутине
 	// и в Stop() их НЕ дожидается — ждём сами в Run, иначе процесс выходит
 	// посреди работающего handler'а.
@@ -98,7 +101,7 @@ func (b *Bot) track(next tele.HandlerFunc) tele.HandlerFunc {
 	return func(c tele.Context) error {
 		b.wg.Add(1)
 		defer b.wg.Done()
-		middleware.PutBaseContext(c, b.runCtx)
+		middleware.PutBaseContext(b.runCtx, c)
 		return next(c)
 	}
 }
@@ -144,22 +147,29 @@ func (b *Bot) Run(ctx context.Context) error {
 		<-done
 		// ctx уже отменён → handler'ы, строящие таймауты от BaseContext,
 		// прерываются сразу. Потолок — на случай зависшего HTTP к Telegram.
-		b.waitHandlers(5 * time.Second)
+		b.waitHandlers(handlersDrainTimeout)
 		return nil
 	case <-done:
 		// telebot.Start вернулся сам по себе. С resilientPoller это недостижимо
 		// by-design (поллер не сдаётся), но если случится (паника в кишках
 		// telebot) — один honest-выход, procd перезапустит; это не crash-loop.
-		return fmt.Errorf("telegram bot stopped unexpectedly")
+		return errStoppedUnexpectedly
 	}
 }
+
+// handlersDrainTimeout — потолок ожидания in-flight handlers на shutdown;
+// паритет shutdownTimeout HTTP API.
+const handlersDrainTimeout = 5 * time.Second
+
+// errStoppedUnexpectedly — telebot.Start вернулся без отмены ctx (см. Run).
+var errStoppedUnexpectedly = errors.New("telegram bot stopped unexpectedly")
 
 // connect дозванивается до Telegram с backoff: true — подключились (bot.Me
 // заполнен), false — ctx отменён. Не сдаётся никогда: даже битый токен
 // (401/404) даёт Error с подсказкой и retry — процесс должен жить ради
 // HTTP API и procd (замена токена в env + bot restart чинят без crash-loop).
 func (b *Bot) connect(ctx context.Context) bool {
-	var lastAuth, warned bool
+	var log connectLog
 	for {
 		user, err := b.probeGetMe(ctx)
 		if err == nil {
@@ -175,18 +185,7 @@ func (b *Bot) connect(ctx context.Context) bool {
 		}
 
 		delay := b.connectBackoff.next()
-		// State-transition логи (как в поллере): Warn/Error на смене состояния,
-		// Debug на повторах — ночь без VPN не вымывает кольцо logread.
-		auth := errors.Is(err, tele.ErrUnauthorized) || errors.Is(err, tele.ErrNotFound)
-		switch {
-		case auth && !lastAuth:
-			b.logger.Error("telegram отверг токен — проверь BOT_TOKEN в /etc/openwrt-bot/env", "err", err)
-		case !auth && (!warned || lastAuth):
-			b.logger.Warn("telegram недоступен, буду пытаться в фоне", "err", err, "retry_in", delay)
-		default:
-			b.logger.Debug("telegram всё ещё недоступен", "err", err, "retry_in", delay)
-		}
-		lastAuth, warned = auth, true
+		log.report(b.logger, err, delay)
 
 		select {
 		case <-ctx.Done():
@@ -194,6 +193,26 @@ func (b *Bot) connect(ctx context.Context) bool {
 		case <-time.After(delay):
 		}
 	}
+}
+
+// connectLog — state-transition логи connect-фазы (как в поллере): Warn/Error
+// на смене состояния, Debug на повторах — ночь без VPN не вымывает кольцо logread.
+type connectLog struct {
+	lastAuth bool // прошлая ошибка была отказом в токене
+	warned   bool // Warn о недоступности уже был
+}
+
+func (l *connectLog) report(logger *slog.Logger, err error, delay time.Duration) {
+	auth := errors.Is(err, tele.ErrUnauthorized) || errors.Is(err, tele.ErrNotFound)
+	switch {
+	case auth && !l.lastAuth:
+		logger.Error("telegram отверг токен — проверь BOT_TOKEN в /etc/openwrt-bot/env", "err", err)
+	case !auth && (!l.warned || l.lastAuth):
+		logger.Warn("telegram недоступен, буду пытаться в фоне", "err", err, "retry_in", delay)
+	default:
+		logger.Debug("telegram всё ещё недоступен", "err", err, "retry_in", delay)
+	}
+	l.lastAuth, l.warned = auth, true
 }
 
 // probeGetMe — getMe через публичный Raw, отменяемый ctx'ом. До Start() у
@@ -210,21 +229,21 @@ func (b *Bot) probeGetMe(ctx context.Context) (*tele.User, error) {
 	go func() {
 		data, err := b.bot.Raw("getMe", nil)
 		if err != nil {
-			ch <- result{nil, err}
+			ch <- result{nil, fmt.Errorf("getMe: %w", err)}
 			return
 		}
 		var resp struct {
-			Result *tele.User
+			Result *tele.User `json:"result"`
 		}
 		if err := json.Unmarshal(data, &resp); err != nil {
-			ch <- result{nil, err}
+			ch <- result{nil, fmt.Errorf("getMe: parse response: %w", err)}
 			return
 		}
 		ch <- result{resp.Result, nil}
 	}()
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, fmt.Errorf("getMe: %w", ctx.Err())
 	case r := <-ch:
 		return r.user, r.err
 	}

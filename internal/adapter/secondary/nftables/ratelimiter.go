@@ -96,7 +96,8 @@ func (c *RateLimiter) List(ctx context.Context) (map[domain.MAC]domain.Rate, err
 //
 // nft укрупняет единицы при печати (1024 kbytes → 1 mbytes), поэтому регексп
 // обязан покрывать все байтовые единицы, а парсер — приводить их к КБ.
-var limitDLRe = regexp.MustCompile(`limit ` + limPrefixDL + `([0-9a-f]{12})\s*\{\s*rate over (\d+) (bytes|kbytes|mbytes|gbytes)/second`)
+var limitDLRe = regexp.MustCompile(`limit ` + limPrefixDL + `([0-9a-f]{12})\s*\{\s*` +
+	`rate over (\d+) (bytes|kbytes|mbytes|gbytes)/second`)
 
 func parseRateLimits(raw []byte) map[domain.MAC]domain.Rate {
 	matches := limitDLRe.FindAllStringSubmatch(string(raw), -1)
@@ -119,6 +120,11 @@ func parseRateLimits(raw []byte) map[domain.MAC]domain.Rate {
 	return out
 }
 
+const (
+	kbPerMB = 1024
+	kbPerGB = 1024 * kbPerMB
+)
+
 // unitKB — множитель байтовой единицы nft-вывода к КБ. bytes → 0: лимит меньше
 // килобайта ботом не создаётся, такую ручную запись пропускаем (NewRate(0) невалиден).
 func unitKB(unit string) int {
@@ -126,9 +132,9 @@ func unitKB(unit string) int {
 	case "kbytes":
 		return 1
 	case "mbytes":
-		return 1024
+		return kbPerMB
 	case "gbytes":
-		return 1024 * 1024
+		return kbPerGB
 	default:
 		return 0
 	}
@@ -140,28 +146,28 @@ func unitKB(unit string) int {
 // ethernet-кадров, верхняя — чтобы большие лимиты не размывались в коротких
 // замерах. Значение подобрано умозрительно — tunable по итогам замеров.
 func burstKB(rate domain.Rate) int {
-	b := rate.KBps() / 2
-	if b < 16 {
-		return 16
-	}
-	if b > 2048 {
-		return 2048
-	}
-	return b
+	return min(max(rate.KBps()/2, burstMinKB), burstMaxKB)
 }
+
+const (
+	burstMinKB = 16
+	burstMaxKB = 2048
+)
 
 // macHex — MAC без разделителей для имени nft-объекта: aa:bb:cc:11:22:33 → aabbcc112233.
 func macHex(mac domain.MAC) string {
 	return strings.ReplaceAll(mac.String(), ":", "")
 }
 
+const macHexLen = 12 // MAC без разделителей: aabbcc112233
+
 // hexToMAC — обратно: aabbcc112233 → aa:bb:cc:11:22:33 (через валидацию VO).
 func hexToMAC(hex12 string) (domain.MAC, error) {
-	if len(hex12) != 12 {
+	if len(hex12) != macHexLen {
 		return "", fmt.Errorf("%w: %q", domain.ErrInvalidMAC, hex12)
 	}
-	parts := make([]string, 0, 6)
-	for i := 0; i < 12; i += 2 {
+	parts := make([]string, 0, macHexLen/2)
+	for i := 0; i < macHexLen; i += 2 {
 		parts = append(parts, hex12[i:i+2])
 	}
 	return domain.NewMAC(strings.Join(parts, ":"))

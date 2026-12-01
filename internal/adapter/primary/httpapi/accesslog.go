@@ -34,6 +34,7 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 // (http.ResponseController, baseWriter) — доберётся через Unwrap.
 type statusWriter struct {
 	http.ResponseWriter
+
 	status int
 }
 

@@ -22,7 +22,7 @@ func TestBaseContext_RoundTrip(t *testing.T) {
 
 	type key struct{}
 	want := context.WithValue(context.Background(), key{}, "marker")
-	PutBaseContext(c, want)
+	PutBaseContext(want, c)
 
 	if got := BaseContext(c); got != want {
 		t.Errorf("BaseContext вернул не тот контекст: %v", got)
@@ -41,7 +41,7 @@ func TestBaseContext_DefaultsToBackground(t *testing.T) {
 func TestBaseContext_CancelPropagates(t *testing.T) {
 	c := newTeleContext(t)
 	base, cancel := context.WithCancel(context.Background())
-	PutBaseContext(c, base)
+	PutBaseContext(base, c)
 
 	derived, stop := context.WithTimeout(BaseContext(c), 0) // имитация handler-таймаута
 	defer stop()

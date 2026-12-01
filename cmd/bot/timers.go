@@ -48,6 +48,7 @@ func (r deviceRunner) dispatch(ctx context.Context, job domain.DeviceJob) error 
 		_, err := r.vpnOn.Execute(ctx, device.EnableVPNInput{MAC: job.MAC})
 		return err
 	default:
-		return fmt.Errorf("неизвестное действие таймера: %q", job.Action)
+		// %d, а не %q: String() вне enum'а отдаёт «unknown» — значение потерялось бы.
+		return fmt.Errorf("таймер: %w: %d", domain.ErrInvalidAction, job.Action)
 	}
 }

@@ -44,6 +44,10 @@ func (c *Client) ListLeases(ctx context.Context) ([]domain.Device, error) {
 	return parseLeases(data), nil
 }
 
+// leaseFields — минимум полей строки dnsmasq-лизы: expires mac ip hostname
+// (пятое, client-id, бывает не всегда и нам не нужно).
+const leaseFields = 4
+
 // parseLeases — чистая функция без зависимостей, легко тестируется отдельно.
 // Невалидные строки (битые формат / MAC) молча скипаются — leases-файл может
 // быть в момент чтения частично записан или содержать "*"-плейсхолдеры.
@@ -52,7 +56,7 @@ func parseLeases(data []byte) []domain.Device {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	for sc.Scan() {
 		fields := strings.Fields(sc.Text())
-		if len(fields) < 4 {
+		if len(fields) < leaseFields {
 			continue
 		}
 		mac, err := domain.NewMAC(fields[1])

@@ -16,6 +16,6 @@ func (Clock) Now() time.Time { return time.Now() }
 
 // AfterFunc вызывает fire по истечении d в отдельной горутине (семантика
 // time.AfterFunc); возвращаемый stop отменяет ещё не сработавший таймер.
-func (Clock) AfterFunc(d time.Duration, fire func()) (stop func() bool) {
+func (Clock) AfterFunc(d time.Duration, fire func()) func() bool {
 	return time.AfterFunc(d, fire).Stop
 }

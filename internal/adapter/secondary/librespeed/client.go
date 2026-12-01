@@ -37,6 +37,9 @@ type librespeedResult struct {
 	Download float64 `json:"download"`
 }
 
+// errEmptyResult — librespeed-cli отработал без ошибки, но массив результатов пуст.
+var errEmptyResult = errors.New("librespeed-cli returned empty result")
+
 // Measure запускает замер и преобразует JSON в network.SpeedResult.
 func (c *Client) Measure(ctx context.Context) (network.SpeedResult, error) {
 	args := []string{"--json"}
@@ -59,7 +62,7 @@ func (c *Client) Measure(ctx context.Context) (network.SpeedResult, error) {
 		return network.SpeedResult{}, fmt.Errorf("parse librespeed output: %w", err)
 	}
 	if len(results) == 0 {
-		return network.SpeedResult{}, fmt.Errorf("librespeed-cli returned empty result")
+		return network.SpeedResult{}, errEmptyResult
 	}
 
 	r := results[0]

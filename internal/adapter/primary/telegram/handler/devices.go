@@ -7,11 +7,12 @@ import (
 	"strconv"
 	"strings"
 
+	tele "gopkg.in/telebot.v3"
+
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/middleware"
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/presenter"
 	"github.com/tumour/openwrt-bot/internal/app/device"
 	"github.com/tumour/openwrt-bot/internal/domain"
-	tele "gopkg.in/telebot.v3"
 )
 
 // Devices — интерактивный /list: устройства inline-кнопками, тап открывает
@@ -30,9 +31,12 @@ type Devices struct {
 
 func NewDevices(list *device.List, ban *device.Ban, unban *device.Unban,
 	vpnOff *device.DisableVPN, vpnOn *device.EnableVPN,
-	setLimit *device.SetLimit, removeLimit *device.RemoveLimit) *Devices {
-	return &Devices{list: list, ban: ban, unban: unban, vpnOff: vpnOff, vpnOn: vpnOn,
-		setLimit: setLimit, removeLimit: removeLimit}
+	setLimit *device.SetLimit, removeLimit *device.RemoveLimit,
+) *Devices {
+	return &Devices{
+		list: list, ban: ban, unban: unban, vpnOff: vpnOff, vpnOn: vpnOn,
+		setLimit: setLimit, removeLimit: removeLimit,
+	}
 }
 
 // Уникальные id callback-кнопок (telebot матчит обработчик по unique,
@@ -97,10 +101,10 @@ func (h *Devices) HandleList(c tele.Context) error {
 func (h *Devices) handleCard(c tele.Context) error {
 	mac, err := domain.NewMAC(c.Data())
 	if err != nil {
-		return c.Respond(&tele.CallbackResponse{Text: "⚠ битый MAC в кнопке"})
+		return c.Respond(&tele.CallbackResponse{Text: toastBadMAC})
 	}
 	if err := h.renderCard(c, mac); err != nil {
-		_ = c.Respond(&tele.CallbackResponse{Text: "⚠ не получилось"})
+		_ = c.Respond(&tele.CallbackResponse{Text: toastFailed})
 		return fmt.Errorf("card %s: %w", mac, err)
 	}
 	return c.Respond()
@@ -113,7 +117,7 @@ func (h *Devices) handleBack(c tele.Context) error {
 
 	out, err := h.list.Execute(ctx, device.ListInput{})
 	if err != nil {
-		_ = c.Respond(&tele.CallbackResponse{Text: "⚠ не получилось"})
+		_ = c.Respond(&tele.CallbackResponse{Text: toastFailed})
 		return fmt.Errorf("back to list: %w", err)
 	}
 	if err := editKeepalive(c, presenter.ListHeader(len(out.Devices)), listMarkup(out.Devices)); err != nil {
@@ -128,14 +132,14 @@ func (h *Devices) action(do func(context.Context, domain.MAC) error, toast strin
 	return func(c tele.Context) error {
 		mac, err := domain.NewMAC(c.Data())
 		if err != nil {
-			return c.Respond(&tele.CallbackResponse{Text: "⚠ битый MAC в кнопке"})
+			return c.Respond(&tele.CallbackResponse{Text: toastBadMAC})
 		}
 
 		ctx, cancel := context.WithTimeout(middleware.BaseContext(c), handlerTimeout)
 		defer cancel()
 
 		if err := do(ctx, mac); err != nil {
-			_ = c.Respond(&tele.CallbackResponse{Text: "⚠ не получилось"})
+			_ = c.Respond(&tele.CallbackResponse{Text: toastFailed})
 			return fmt.Errorf("card action %s: %w", mac, err)
 		}
 		if err := h.renderCard(c, mac); err != nil {
@@ -157,7 +161,7 @@ func (h *Devices) handleLimit(c tele.Context) error {
 	defer cancel()
 
 	if _, err := h.setLimit.Execute(ctx, device.SetLimitInput{MAC: mac, Rate: rate}); err != nil {
-		_ = c.Respond(&tele.CallbackResponse{Text: "⚠ не получилось"})
+		_ = c.Respond(&tele.CallbackResponse{Text: toastFailed})
 		return fmt.Errorf("card limit %s: %w", mac, err)
 	}
 	if err := h.renderCard(c, mac); err != nil {
@@ -172,7 +176,7 @@ func (h *Devices) handleLimit(c tele.Context) error {
 func parseLimitPayload(data string) (domain.MAC, domain.Rate, error) {
 	macStr, rateStr, ok := strings.Cut(data, "|")
 	if !ok {
-		return "", 0, fmt.Errorf("limit payload без разделителя: %q", data)
+		return "", 0, fmt.Errorf("%w: limit без разделителя: %q", errBadPayload, data)
 	}
 	mac, err := domain.NewMAC(macStr)
 	if err != nil {
@@ -180,7 +184,7 @@ func parseLimitPayload(data string) (domain.MAC, domain.Rate, error) {
 	}
 	n, err := strconv.Atoi(rateStr)
 	if err != nil {
-		return "", 0, fmt.Errorf("limit payload: rate не число: %q", rateStr)
+		return "", 0, fmt.Errorf("%w: limit rate %q: %w", errBadPayload, rateStr, err)
 	}
 	rate, err := domain.NewRate(n)
 	if err != nil {

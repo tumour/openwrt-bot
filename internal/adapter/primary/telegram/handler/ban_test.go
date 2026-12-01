@@ -7,15 +7,17 @@ import (
 	"strings"
 	"testing"
 
+	tele "gopkg.in/telebot.v3"
+
 	"github.com/tumour/openwrt-bot/internal/app/device"
 	"github.com/tumour/openwrt-bot/internal/domain"
-	tele "gopkg.in/telebot.v3"
 )
 
 // fakeCtx — минимальный мок tele.Context (embed нилового интерфейса, см.
 // middleware/auth_test.go). Записывает отправленные сообщения.
 type fakeCtx struct {
 	tele.Context
+
 	args []string
 	sent []string
 }

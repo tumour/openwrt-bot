@@ -22,7 +22,7 @@ func TestMenuCommands_Valid(t *testing.T) {
 			t.Errorf("команда %q: длина имени %d, нужно 1-32", c.Text, n)
 		}
 		for _, r := range c.Text {
-			if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_') {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' {
 				t.Errorf("команда %q: недопустимый символ %q (только a-z, 0-9, _)", c.Text, r)
 			}
 		}

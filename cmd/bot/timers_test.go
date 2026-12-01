@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"io"
 	"log/slog"
 	"testing"
 
@@ -21,6 +20,7 @@ func (s *stubSet) Add(_ context.Context, mac domain.MAC) error {
 	s.added = append(s.added, mac)
 	return nil
 }
+
 func (s *stubSet) Remove(_ context.Context, mac domain.MAC) error {
 	s.removed = append(s.removed, mac)
 	return nil
@@ -37,7 +37,7 @@ func TestDeviceRunner_DispatchesActionToRightSet(t *testing.T) {
 		unban:  device.NewUnban(banned),
 		vpnOff: device.NewDisableVPN(direct),
 		vpnOn:  device.NewEnableVPN(direct),
-		log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		log:    slog.New(slog.DiscardHandler),
 	}
 	mac := mustMAC(t, "aa:bb:cc:11:22:33")
 
@@ -64,7 +64,7 @@ func TestDeviceRunner_DispatchesActionToRightSet(t *testing.T) {
 }
 
 func TestDeviceRunner_UnknownAction(t *testing.T) {
-	r := deviceRunner{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	r := deviceRunner{log: slog.New(slog.DiscardHandler)}
 	if err := r.Run(context.Background(), domain.DeviceJob{Action: domain.Action(99)}); err == nil {
 		t.Fatal("ждём ошибку на неизвестном действии")
 	}

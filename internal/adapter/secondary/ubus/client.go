@@ -36,6 +36,12 @@ type ubusSystemInfo struct {
 	} `json:"memory"`
 }
 
+const (
+	bytesPerKB = 1024
+	// loadScale — load average в ubus (как и в ядре) — fixed-point ×65536.
+	loadScale = 65536.0
+)
+
 // Snapshot вызывает ubus и преобразует ответ в DTO use-case-уровня (status.Snapshot).
 func (c *Client) Snapshot(ctx context.Context) (status.Snapshot, error) {
 	out, err := c.runner.Run(ctx, "ubus", "call", "system", "info")
@@ -50,11 +56,11 @@ func (c *Client) Snapshot(ctx context.Context) (status.Snapshot, error) {
 
 	return status.Snapshot{
 		Uptime:     time.Duration(info.Uptime) * time.Second,
-		MemTotalKB: info.Memory.Total / 1024,
-		MemFreeKB:  info.Memory.Free / 1024,
-		LoadAvg1:   float64(info.Load[0]) / 65536.0,
-		LoadAvg5:   float64(info.Load[1]) / 65536.0,
-		LoadAvg15:  float64(info.Load[2]) / 65536.0,
+		MemTotalKB: info.Memory.Total / bytesPerKB,
+		MemFreeKB:  info.Memory.Free / bytesPerKB,
+		LoadAvg1:   float64(info.Load[0]) / loadScale,
+		LoadAvg5:   float64(info.Load[1]) / loadScale,
+		LoadAvg15:  float64(info.Load[2]) / loadScale,
 		// TempCelsius здесь не заполняем — это зона ответственности ThermalPort
 		// (adapter/secondary/thermal), GetStatus подмешивает её к этому снапшоту.
 	}, nil

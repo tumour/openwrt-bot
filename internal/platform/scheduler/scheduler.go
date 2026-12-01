@@ -64,6 +64,7 @@ type Task[J any] struct {
 // потребитель читает v.Job/v.FireAt без лишней ступеньки.
 type TaskView[J any] struct {
 	Task[J]
+
 	Remaining time.Duration
 }
 
@@ -80,8 +81,10 @@ type Scheduler[J any] struct {
 	clock Clock
 	run   Runner[J]
 
-	mu      sync.Mutex
-	baseCtx context.Context // ctx для срабатываний; заменяется в Run на отменяемый
+	mu sync.Mutex
+	// baseCtx — ctx для срабатываний; заменяется в Run на отменяемый. Таймеры
+	// стреляют вне чьего-либо вызова, поэтому ctx приходится хранить.
+	baseCtx context.Context //nolint:containedctx // см. выше
 	closed  bool
 	lastID  TaskID
 	tasks   map[TaskID]*entry[J]

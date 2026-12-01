@@ -40,6 +40,8 @@ func main() {
 // run возвращает error вместо вызова os.Exit — это паттерн Mat Ryer:
 // "main вызывает run, run возвращает ошибку". Это делает main тривиальным
 // и позволяет в будущем тестировать run() из integration-теста.
+//
+//nolint:funlen // composition root: линейная сборка графа, дробление спрятало бы его
 func run() error {
 	// 1. Конфиг — fail fast, если что-то не задано в env.
 	cfg, err := config.Load()

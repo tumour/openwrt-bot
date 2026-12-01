@@ -20,6 +20,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -64,6 +65,12 @@ const (
 	// паритет waitHandlers.
 	shutdownTimeout = 5 * time.Second
 
+	// Таймауты http.Server.
+	readHeaderTimeout = 5 * time.Second  // slowloris
+	readTimeout       = 10 * time.Second // заголовки + тело целиком
+	writeTimeout      = 15 * time.Second // > requestTimeout: долгий use case успевает ответить
+	idleTimeout       = time.Minute      // keep-alive для rpcd
+
 	healthPath = "/api/v1/health"
 )
 
@@ -73,10 +80,10 @@ func NewServer(addr string, logger *slog.Logger, deps Deps) *Server {
 	s := &Server{addr: addr, deps: deps, logger: logger}
 	s.srv = &http.Server{
 		Handler:           s.accessLog(s.routes()),
-		ReadHeaderTimeout: 5 * time.Second,  // slowloris
-		ReadTimeout:       10 * time.Second, // заголовки + тело целиком
-		WriteTimeout:      15 * time.Second, // > requestTimeout: долгий use case успевает ответить
-		IdleTimeout:       60 * time.Second, // keep-alive для rpcd
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
 		// Паники и протокольные ошибки net/http — в structured log.
 		ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
@@ -116,7 +123,8 @@ func (s *Server) routes() *http.ServeMux {
 // битый HTTP_ADDR — класс config-ошибок, по ним валимся сразу (fail fast,
 // паритет config.Load), а не тихо живём без API.
 func (s *Server) Run(ctx context.Context) error {
-	ln, err := net.Listen("tcp", s.addr)
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", s.addr)
 	if err != nil {
 		return fmt.Errorf("http api: listen %s: %w", s.addr, err)
 	}
@@ -140,13 +148,19 @@ func (s *Server) serve(ctx context.Context, ln net.Listener) error {
 	select {
 	case <-ctx.Done():
 		s.logger.Info("shutting down http api")
-		shCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		// ctx уже отменён — на shutdown нужен свой срок жизни; WithoutCancel
+		// сохраняет значения ctx, но не его отмену.
+		shCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()
 		if err := s.srv.Shutdown(shCtx); err != nil {
 			s.logger.Warn("не все запросы завершились до таймаута, рву соединения", "err", err)
 			_ = s.srv.Close()
 		}
-		<-errCh // Serve уже вернул ErrServerClosed; дренируем, чтобы не течь горутиной
+		// Дренируем, чтобы не течь горутиной. После Shutdown/Close Serve обязан
+		// вернуть ErrServerClosed — любое другое значит, что Accept умер сам.
+		if err := <-errCh; !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("http api: %w", err)
+		}
 		return nil
 	case err := <-errCh:
 		// Accept умер сам — честный выход, procd перезапустит процесс.

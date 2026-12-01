@@ -30,7 +30,7 @@ func TestBackoff_Reset(t *testing.T) {
 
 // Малые значения (как инжектят тесты поллера/connect-фазы) работают так же.
 func TestBackoff_SmallValues(t *testing.T) {
-	b := backoff{min: time.Millisecond, max: 4 * time.Millisecond}
+	b := backoff{minDelay: time.Millisecond, maxDelay: 4 * time.Millisecond}
 	want := []time.Duration{
 		time.Millisecond, 2 * time.Millisecond, 4 * time.Millisecond, 4 * time.Millisecond,
 	}

@@ -1,0 +1,112 @@
+# golangci-lint v2: максимально строгий режим. Включено ВСЁ (default: all);
+# каждый выключенный линтер перечислен ниже с причиной. Новый линтер в
+# очередном релизе golangci-lint включится сам — так и задумано: решение
+# «выключить» принимается явно, строчкой здесь, а не молчанием.
+version: "2"
+
+run:
+  tests: true
+
+linters:
+  default: all
+  disable:
+    # Дублируют существующие механизмы.
+    - depguard          # dependency rule уже проверяет internal/archtest — машинно и точнее
+    - wsl               # deprecated в v2.2 (заменён wsl_v5, выключен ниже)
+    - gomodguard        # deprecated в v2.12 (заменён gomodguard_v2)
+    # Вкусовщина: форма, а не ошибки. Форматирование держит gofumpt.
+    - wsl_v5            # пустые строки вокруг блоков
+    - nlreturn          # пустая строка перед return
+    - funcorder         # порядок методов: у нас — по сценарию чтения (вход → помощники)
+    - noinlineerr       # `if err := f(); err != nil` — идиома Go, сужает область видимости err
+    - varnamelen        # c tele.Context, r *http.Request, i — идиоматичные короткие имена
+    # Противоречат принятым в проекте решениям.
+    - exhaustruct       # zero value — фича Go; перечислять все поля в каждом литерале — шум
+    - exhaustruct_v5    # то же, новая мажорная версия
+    - testpackage       # тесты внутри пакета осознанно: ручные моки рядом, доступ к неэкспортированному
+    - paralleltest      # тесты укладываются в секунды, гонки ловит -race; t.Parallel в каждом — шум
+    - gochecknoglobals  # глобальны только sentinel-ошибки и таблицы-пресеты — идиома, не состояние
+
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment  # перестановка полей ради паддинга ломает смысловую группировку
+    revive:
+      rules:
+        # Стандартный набор revive, кроме обязательного godoc на КАЖДЫЙ
+        # экспортированный символ: «NewBan создаёт Ban» — шум; смысловые
+        # комментарии в проекте есть там, где они что-то объясняют.
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: empty-block
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
+    tagliatelle:
+      case:
+        rules:
+          json: snake  # контракт HTTP API (luci-app-openwrt-bot/API.md) и Telegram Bot API — snake_case
+    wrapcheck:
+      # Ошибки своих пакетов уже несут контекст (доменные sentinel'ы, ExecError):
+      # обёртка на каждой границе внутри модуля дублировала бы его.
+      ignore-package-globs:
+        - github.com/tumour/openwrt-bot/*
+      # Ответы хендлера через tele.Context (Send/Respond/Edit): middleware.Log
+      # уже пишет в лог команду рядом с ошибкой — обёртка дублировала бы контекст.
+      ignore-sig-regexps:
+        - ^func \(gopkg\.in/telebot\.v3\.Context\)\.
+    mnd:
+      # 2 — половина/пара («полсекунды трафика», «MAC и лимит»): именованная
+      # константа two хуже читается, чем сама двойка.
+      ignored-numbers:
+        - "2"
+    lll:
+      line-length: 120
+
+  exclusions:
+    rules:
+      # В тестах — фикстуры и фейки: строки-литералы, магические числа и
+      # «динамические» ошибки там и есть данные теста.
+      - path: _test\.go
+        linters:
+          - err113
+          - goconst
+          - mnd
+          - cyclop
+          - funlen
+          - gocognit
+          - dupl
+          - nilnil
+          - ireturn
+          - wrapcheck
+          - lll  # табличные кейсы и реальные JSON-фикстуры с роутера
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/tumour/openwrt-bot
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

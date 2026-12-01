@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"io"
 	"log/slog"
 	"testing"
 
@@ -13,6 +12,7 @@ import (
 // метода уронит тест паникой — это желаемое поведение (Auth не должен лезть дальше).
 type fakeCtx struct {
 	tele.Context
+
 	sender *tele.User
 }
 
@@ -20,7 +20,7 @@ func (f *fakeCtx) Sender() *tele.User { return f.sender }
 func (f *fakeCtx) Text() string       { return "/status" }
 
 func discardLogger() *slog.Logger {
-	return slog.New(slog.NewTextHandler(io.Discard, nil))
+	return slog.New(slog.DiscardHandler)
 }
 
 // nextSpy возвращает HandlerFunc-заглушку и флаг "вызвана ли она".

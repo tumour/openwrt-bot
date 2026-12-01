@@ -15,8 +15,8 @@ type Config struct {
 	// проверяет отправителя сообщения. В личке user ID и chat ID совпадают,
 	// в группах — нет, поэтому имя переменной говорит то, что проверяется.
 	AllowedUserIDs []int64 `env:"ALLOWED_USER_IDS,required" envSeparator:","`
-	LogLevel       string  `env:"LOG_LEVEL" envDefault:"info"`
-	DhcpLeasesPath string  `env:"DHCP_LEASES_PATH" envDefault:"/tmp/dhcp.leases"`
+	LogLevel       string  `env:"LOG_LEVEL"                 envDefault:"info"`
+	DhcpLeasesPath string  `env:"DHCP_LEASES_PATH"          envDefault:"/tmp/dhcp.leases"`
 	// ThermalZonePath — sysfs-файл с температурой CPU для /status. На разных
 	// платформах датчик CPU лежит в разных зонах (thermal_zone0/1/...); если на
 	// железе зоны нет вовсе — /status просто не покажет строку Temp (см. GetStatus).

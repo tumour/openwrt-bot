@@ -59,8 +59,7 @@ func RemainingText(d time.Duration) string {
 	if d < time.Minute {
 		return "вот-вот"
 	}
-	total := int(d / time.Minute)
-	h, m := total/60, total%60
+	h, m := int(d/time.Hour), int(d%time.Hour/time.Minute)
 	if h == 0 {
 		return fmt.Sprintf("через %d мин", m)
 	}
@@ -69,13 +68,16 @@ func RemainingText(d time.Duration) string {
 
 // MinutesLabel — подпись кнопки-пресета задержки: «30 мин» / «1 ч» / «1 ч 30 мин».
 func MinutesLabel(mins int) string {
-	if mins < 60 {
-		return fmt.Sprintf("%d мин", mins)
+	d := time.Duration(mins) * time.Minute
+	h, m := int(d/time.Hour), int(d%time.Hour/time.Minute)
+	switch {
+	case h == 0:
+		return fmt.Sprintf("%d мин", m)
+	case m == 0:
+		return fmt.Sprintf("%d ч", h)
+	default:
+		return fmt.Sprintf("%d ч %02d мин", h, m)
 	}
-	if mins%60 == 0 {
-		return fmt.Sprintf("%d ч", mins/60)
-	}
-	return fmt.Sprintf("%d ч %02d мин", mins/60, mins%60)
 }
 
 // Timers — корневой экран (HTML): заголовок + активные таймеры. names — заранее

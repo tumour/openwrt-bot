@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +16,7 @@ import (
 )
 
 // testLogger — slog в никуда: тестам важен поток управления, не вывод.
-func testLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+func testLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
 // newOfflineTeleBot — telebot без сети (Offline: true, паттерн из
 // middleware/context_test.go) с API-адресом httptest-сервера. Loopback Go
@@ -76,11 +75,11 @@ func TestPoller_DeliversAndAdvancesOffset(t *testing.T) {
 		default:
 		}
 		if served.Add(1) == 1 {
-			fmt.Fprint(w, `{"ok":true,"result":[{"update_id":5}]}`)
+			_, _ = fmt.Fprint(w, `{"ok":true,"result":[{"update_id":5}]}`)
 			return
 		}
 		time.Sleep(10 * time.Millisecond) // имитация long-poll, чтобы тест не молотил
-		fmt.Fprint(w, `{"ok":true,"result":[]}`)
+		_, _ = fmt.Fprint(w, `{"ok":true,"result":[]}`)
 	}))
 	defer srv.Close()
 
@@ -115,21 +114,21 @@ func TestPoller_DeliversAndAdvancesOffset(t *testing.T) {
 
 func TestPoller_BackoffAndRecovery(t *testing.T) {
 	var served atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		switch n := served.Add(1); {
 		case n <= 2:
-			fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"boom"}`)
+			_, _ = fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"boom"}`)
 		case n == 3:
-			fmt.Fprint(w, `{"ok":true,"result":[{"update_id":1}]}`)
+			_, _ = fmt.Fprint(w, `{"ok":true,"result":[{"update_id":1}]}`)
 		default:
 			time.Sleep(10 * time.Millisecond)
-			fmt.Fprint(w, `{"ok":true,"result":[]}`)
+			_, _ = fmt.Fprint(w, `{"ok":true,"result":[]}`)
 		}
 	}))
 	defer srv.Close()
 
 	p := newResilientPoller(testLogger(), new(atomic.Bool))
-	p.backoff = backoff{min: time.Millisecond, max: 4 * time.Millisecond}
+	p.backoff = backoff{minDelay: time.Millisecond, maxDelay: 4 * time.Millisecond}
 	dest := make(chan tele.Update, 1)
 	stop := make(chan struct{})
 	done := startPoll(p, newOfflineTeleBot(t, srv.URL), dest, stop)
@@ -153,17 +152,17 @@ func TestPoller_BackoffAndRecovery(t *testing.T) {
 // Регрессия: close(stop) обязан прерывать backoff-сон, а не ждать его конца.
 func TestPoller_StopInterruptsBackoffSleep(t *testing.T) {
 	requested := make(chan struct{}, 1)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		select {
 		case requested <- struct{}{}:
 		default:
 		}
-		fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"boom"}`)
+		_, _ = fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"boom"}`)
 	}))
 	defer srv.Close()
 
 	p := newResilientPoller(testLogger(), new(atomic.Bool))
-	p.backoff = backoff{min: 10 * time.Second, max: 10 * time.Second} // сон дольше теста
+	p.backoff = backoff{minDelay: 10 * time.Second, maxDelay: 10 * time.Second} // сон дольше теста
 	dest := make(chan tele.Update)
 	stop := make(chan struct{})
 	done := startPoll(p, newOfflineTeleBot(t, srv.URL), dest, stop)
@@ -176,8 +175,8 @@ func TestPoller_StopInterruptsBackoffSleep(t *testing.T) {
 // Регрессия унаследованного дедлока LongPoller: close(stop) при заблокированной
 // отправке в dest (читателя нет) обязан завершать Poll.
 func TestPoller_StopUnblocksDestSend(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"ok":true,"result":[{"update_id":1}]}`)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"ok":true,"result":[{"update_id":1}]}`)
 	}))
 	defer srv.Close()
 
@@ -198,20 +197,20 @@ func TestPoller_StopUnblocksDestSend(t *testing.T) {
 // если горутину теста заспали дольше окна).
 func TestPoller_ConnectedTransitions(t *testing.T) {
 	var recovered atomic.Bool // false: сервер отвечает ошибками; true: успехом
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if !recovered.Load() {
-			fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"boom"}`)
+			_, _ = fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"boom"}`)
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
-		fmt.Fprint(w, `{"ok":true,"result":[]}`)
+		_, _ = fmt.Fprint(w, `{"ok":true,"result":[]}`)
 	}))
 	defer srv.Close()
 
 	connected := new(atomic.Bool)
 	connected.Store(true) // как после connect-фазы Run
 	p := newResilientPoller(testLogger(), connected)
-	p.backoff = backoff{min: time.Millisecond, max: 4 * time.Millisecond}
+	p.backoff = backoff{minDelay: time.Millisecond, maxDelay: 4 * time.Millisecond}
 	dest := make(chan tele.Update, 1)
 	stop := make(chan struct{})
 	done := startPoll(p, newOfflineTeleBot(t, srv.URL), dest, stop)
@@ -230,19 +229,19 @@ func TestPoller_ConnectedTransitions(t *testing.T) {
 // теста — ожидания идут по устойчивым состояниям, без ловли коротких окон.
 func TestPoller_FloodWhileOfflineMeansRecovery(t *testing.T) {
 	var flooding atomic.Bool // false: сервер отвечает 400; true: отвечает 429
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if !flooding.Load() {
-			fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"boom"}`)
+			_, _ = fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"boom"}`)
 			return
 		}
-		fmt.Fprint(w, `{"ok":false,"error_code":429,"description":"Too Many Requests: retry after 1","parameters":{"retry_after":1}}`)
+		_, _ = fmt.Fprint(w, `{"ok":false,"error_code":429,"description":"Too Many Requests: retry after 1","parameters":{"retry_after":1}}`)
 	}))
 	defer srv.Close()
 
 	connected := new(atomic.Bool)
 	connected.Store(true)
 	p := newResilientPoller(testLogger(), connected)
-	p.backoff = backoff{min: time.Millisecond, max: 4 * time.Millisecond}
+	p.backoff = backoff{minDelay: time.Millisecond, maxDelay: 4 * time.Millisecond}
 	dest := make(chan tele.Update, 1)
 	stop := make(chan struct{})
 	done := startPoll(p, newOfflineTeleBot(t, srv.URL), dest, stop)
@@ -265,9 +264,9 @@ func TestPoller_FloodWhileOfflineMeansRecovery(t *testing.T) {
 // retry_after=1 кольцо logread вымывается за часы).
 func TestPoller_FloodRepeatsLogOncePerEpisode(t *testing.T) {
 	var served atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		served.Add(1)
-		fmt.Fprint(w, `{"ok":false,"error_code":429,"description":"Too Many Requests: retry after 1","parameters":{"retry_after":1}}`)
+		_, _ = fmt.Fprint(w, `{"ok":false,"error_code":429,"description":"Too Many Requests: retry after 1","parameters":{"retry_after":1}}`)
 	}))
 	defer srv.Close()
 
@@ -297,20 +296,20 @@ func TestPoller_FloodRepeatsLogOncePerEpisode(t *testing.T) {
 // флуд оффлайном — канал жив, /health не должен показывать "connecting".
 func TestPoller_FloodRespectsRetryAfter(t *testing.T) {
 	var served atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if served.Add(1) == 1 {
-			fmt.Fprint(w, `{"ok":false,"error_code":429,"description":"Too Many Requests: retry after 1","parameters":{"retry_after":1}}`)
+			_, _ = fmt.Fprint(w, `{"ok":false,"error_code":429,"description":"Too Many Requests: retry after 1","parameters":{"retry_after":1}}`)
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
-		fmt.Fprint(w, `{"ok":true,"result":[]}`)
+		_, _ = fmt.Fprint(w, `{"ok":true,"result":[]}`)
 	}))
 	defer srv.Close()
 
 	connected := new(atomic.Bool)
 	connected.Store(true)
 	p := newResilientPoller(testLogger(), connected)
-	p.backoff = backoff{min: time.Millisecond, max: 2 * time.Millisecond} // без flood ретраил бы мгновенно
+	p.backoff = backoff{minDelay: time.Millisecond, maxDelay: 2 * time.Millisecond} // без flood ретраил бы мгновенно
 	dest := make(chan tele.Update, 1)
 	stop := make(chan struct{})
 	done := startPoll(p, newOfflineTeleBot(t, srv.URL), dest, stop)

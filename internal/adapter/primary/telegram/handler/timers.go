@@ -8,12 +8,13 @@ import (
 	"strconv"
 	"strings"
 
+	tele "gopkg.in/telebot.v3"
+
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/middleware"
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/presenter"
 	"github.com/tumour/openwrt-bot/internal/app/device"
 	"github.com/tumour/openwrt-bot/internal/app/timer"
 	"github.com/tumour/openwrt-bot/internal/domain"
-	tele "gopkg.in/telebot.v3"
 )
 
 // Timers — фича «⏰ Таймеры»: отложенные бан/разбан/vpn по расписанию. Флоу
@@ -45,6 +46,13 @@ const (
 // minutePresets — кнопки-пресеты задержки, минуты. Произвольное значение —
 // текст-командой /timer <MAC> <действие> <минуты>.
 var minutePresets = []int{5, 15, 30, 60, 120, 240}
+
+const (
+	presetsPerRow = 3 // кнопок-пресетов задержки в ряд
+	// timerArgs — аргументов у /timer: MAC, действие, минуты; столько же
+	// частей в payload кнопки-пресета "mac|action|minutes".
+	timerArgs = 3
+)
 
 // RegisterCallbacks вешает обработчики inline-кнопок таймеров. Вызывается из
 // router'а рядом с регистрацией команд; middleware (Auth/Log) применяются и здесь.
@@ -78,7 +86,7 @@ func (h *Timers) handleRoot(c tele.Context) error {
 
 	text, markup, err := h.renderRoot(ctx)
 	if err != nil {
-		_ = c.Respond(&tele.CallbackResponse{Text: "⚠ не получилось"})
+		_ = c.Respond(&tele.CallbackResponse{Text: toastFailed})
 		return fmt.Errorf("timers root: %w", err)
 	}
 	if err := editKeepalive(c, text, markup); err != nil {
@@ -91,13 +99,13 @@ func (h *Timers) handleRoot(c tele.Context) error {
 func (h *Timers) handlePick(c tele.Context) error {
 	mac, err := domain.NewMAC(c.Data())
 	if err != nil {
-		return c.Respond(&tele.CallbackResponse{Text: "⚠ битый MAC в кнопке"})
+		return c.Respond(&tele.CallbackResponse{Text: toastBadMAC})
 	}
 	ctx, cancel := context.WithTimeout(middleware.BaseContext(c), handlerTimeout)
 	defer cancel()
 
 	if err := editKeepalive(c, presenter.TimerActionPrompt(h.deviceName(ctx, mac)), actionMarkup(mac)); err != nil {
-		_ = c.Respond(&tele.CallbackResponse{Text: "⚠ не получилось"})
+		_ = c.Respond(&tele.CallbackResponse{Text: toastFailed})
 		return fmt.Errorf("timer pick %s: %w", mac, err)
 	}
 	return c.Respond()
@@ -107,13 +115,14 @@ func (h *Timers) handlePick(c tele.Context) error {
 func (h *Timers) handleAction(c tele.Context) error {
 	mac, action, err := parseTimerAction(c.Data())
 	if err != nil {
-		return c.Respond(&tele.CallbackResponse{Text: "⚠ битая кнопка"})
+		return c.Respond(&tele.CallbackResponse{Text: toastBadButton})
 	}
 	ctx, cancel := context.WithTimeout(middleware.BaseContext(c), handlerTimeout)
 	defer cancel()
 
-	if err := editKeepalive(c, presenter.TimerMinutesPrompt(h.deviceName(ctx, mac), action), minutesMarkup(mac, action)); err != nil {
-		_ = c.Respond(&tele.CallbackResponse{Text: "⚠ не получилось"})
+	prompt := presenter.TimerMinutesPrompt(h.deviceName(ctx, mac), action)
+	if err := editKeepalive(c, prompt, minutesMarkup(mac, action)); err != nil {
+		_ = c.Respond(&tele.CallbackResponse{Text: toastFailed})
 		return fmt.Errorf("timer action %s: %w", mac, err)
 	}
 	return c.Respond()
@@ -124,7 +133,7 @@ func (h *Timers) handleAction(c tele.Context) error {
 func (h *Timers) handleSet(c tele.Context) error {
 	mac, action, mins, err := parseTimerSet(c.Data())
 	if err != nil {
-		return c.Respond(&tele.CallbackResponse{Text: "⚠ битая кнопка"})
+		return c.Respond(&tele.CallbackResponse{Text: toastBadButton})
 	}
 	ctx, cancel := context.WithTimeout(middleware.BaseContext(c), handlerTimeout)
 	defer cancel()
@@ -142,7 +151,7 @@ func (h *Timers) handleSet(c tele.Context) error {
 func (h *Timers) handleCancel(c tele.Context) error {
 	id, err := parseTaskID(c.Data())
 	if err != nil {
-		return c.Respond(&tele.CallbackResponse{Text: "⚠ битая кнопка"})
+		return c.Respond(&tele.CallbackResponse{Text: toastBadButton})
 	}
 	ctx, cancel := context.WithTimeout(middleware.BaseContext(c), handlerTimeout)
 	defer cancel()
@@ -150,7 +159,7 @@ func (h *Timers) handleCancel(c tele.Context) error {
 	toast := "✖ отменено"
 	if _, err := h.cancel.Execute(ctx, timer.CancelInput{ID: id}); err != nil {
 		if !errors.Is(err, domain.ErrTaskNotFound) {
-			_ = c.Respond(&tele.CallbackResponse{Text: "⚠ не получилось"})
+			_ = c.Respond(&tele.CallbackResponse{Text: toastFailed})
 			return fmt.Errorf("timer cancel %s: %w", id, err)
 		}
 		toast = "таймер уже неактивен"
@@ -162,7 +171,7 @@ func (h *Timers) handleCancel(c tele.Context) error {
 // задержки текстом. Кнопки-пресеты покрывают частые случаи, это — для остальных.
 func (h *Timers) HandleSchedule(c tele.Context) error {
 	args := c.Args()
-	if len(args) < 3 {
+	if len(args) < timerArgs {
 		return answer(c, "использование: <code>/timer aa:bb:cc:dd:ee:ff ban 45</code>\n"+
 			"действия: <code>ban unban vpnoff vpnon</code>, минуты 1..1440", tele.ModeHTML)
 	}
@@ -286,8 +295,8 @@ func minutesMarkup(mac domain.MAC, action domain.Action) *tele.ReplyMarkup {
 	for _, mins := range minutePresets {
 		presets = append(presets, m.Data(presenter.MinutesLabel(mins), cbTimerSet, macStr, actStr, strconv.Itoa(mins)))
 	}
-	rows := make([]tele.Row, 0, len(presets)/3+2)
-	for row := range slices.Chunk(presets, 3) {
+	rows := make([]tele.Row, 0, len(presets)/presetsPerRow+2)
+	for row := range slices.Chunk(presets, presetsPerRow) {
 		rows = append(rows, m.Row(row...))
 	}
 	rows = append(rows, m.Row(m.Data("⬅ Назад", cbTimerPick, macStr)))
@@ -299,7 +308,7 @@ func minutesMarkup(mac domain.MAC, action domain.Action) *tele.ReplyMarkup {
 func parseTimerAction(data string) (domain.MAC, domain.Action, error) {
 	macStr, actStr, ok := strings.Cut(data, "|")
 	if !ok {
-		return "", 0, fmt.Errorf("timer action payload без разделителя: %q", data)
+		return "", 0, fmt.Errorf("%w: действие таймера без разделителя: %q", errBadPayload, data)
 	}
 	mac, err := domain.NewMAC(macStr)
 	if err != nil {
@@ -314,9 +323,9 @@ func parseTimerAction(data string) (domain.MAC, domain.Action, error) {
 
 // parseTimerSet разбирает payload "mac|action|minutes" (постановка таймера).
 func parseTimerSet(data string) (domain.MAC, domain.Action, domain.Minutes, error) {
-	parts := strings.SplitN(data, "|", 3)
-	if len(parts) != 3 {
-		return "", 0, 0, fmt.Errorf("timer set payload: ждём mac|action|minutes, got %q", data)
+	parts := strings.SplitN(data, "|", timerArgs)
+	if len(parts) != timerArgs {
+		return "", 0, 0, fmt.Errorf("%w: ждём mac|action|minutes, got %q", errBadPayload, data)
 	}
 	mac, err := domain.NewMAC(parts[0])
 	if err != nil {
@@ -328,7 +337,7 @@ func parseTimerSet(data string) (domain.MAC, domain.Action, domain.Minutes, erro
 	}
 	n, err := strconv.Atoi(parts[2])
 	if err != nil {
-		return "", 0, 0, fmt.Errorf("timer set payload: minutes не число: %q", parts[2])
+		return "", 0, 0, fmt.Errorf("%w: минуты %q: %w", errBadPayload, parts[2], err)
 	}
 	mins, err := domain.NewMinutes(n)
 	if err != nil {

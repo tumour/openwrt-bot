@@ -15,7 +15,7 @@ const baseCtxKey = "base_ctx"
 // таймауты поверх этого контекста, и shutdown (SIGTERM) отменяет их все разом —
 // вместе с запущенными exec'ами. До этого handlers жили на context.Background()
 // и graceful shutdown до них не доходил.
-func PutBaseContext(c tele.Context, ctx context.Context) {
+func PutBaseContext(ctx context.Context, c tele.Context) {
 	if ctx != nil {
 		c.Set(baseCtxKey, ctx)
 	}

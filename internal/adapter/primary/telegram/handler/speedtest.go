@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"time"
 
+	tele "gopkg.in/telebot.v3"
+
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/middleware"
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/presenter"
 	"github.com/tumour/openwrt-bot/internal/app/network"
-	tele "gopkg.in/telebot.v3"
 )
 
 // SpeedTest — handler для /speedtest. Отличается от остальных двумя вещами:
@@ -33,7 +34,7 @@ func (h *SpeedTest) Handle(c tele.Context) error {
 	// reply-markup менять не умеет, поэтому прикрепляем на этапе Send.
 	msg, err := c.Bot().Send(c.Recipient(), "⏳ Замеряю скорость канала, ~30–60 с…", MainKeyboard())
 	if err != nil {
-		return err
+		return fmt.Errorf("/speedtest: send: %w", err)
 	}
 
 	ctx, cancel := context.WithTimeout(middleware.BaseContext(c), speedtestTimeout)
@@ -48,6 +49,8 @@ func (h *SpeedTest) Handle(c tele.Context) error {
 		_, _ = c.Bot().Edit(msg, text)
 		return fmt.Errorf("/speedtest: %w", err)
 	}
-	_, err = c.Bot().Edit(msg, presenter.SpeedTest(out.Result), tele.ModeHTML)
-	return err
+	if _, err := c.Bot().Edit(msg, presenter.SpeedTest(out.Result), tele.ModeHTML); err != nil {
+		return fmt.Errorf("/speedtest: edit: %w", err)
+	}
+	return nil
 }

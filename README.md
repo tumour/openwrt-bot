@@ -35,8 +35,8 @@ nftables, ubus) — снаружи, подключается через инте
 - `adapter/*` — импортирует `app` + `domain`. Реализует порты из `app`.
 - `cmd/bot/main.go` — единственное место, где импортируется всё. Composition root.
 
-Нарушение dependency rule = архитектура сломана. Проверяется глазами на code-review
-и опционально через `go-arch-lint` или ручной grep в CI.
+Нарушение dependency rule = архитектура сломана. Проверяется машинно тестом
+`internal/archtest` (в CI вместе с остальными тестами).
 
 ## Папки
 
@@ -97,7 +97,7 @@ nftables, ubus) — снаружи, подключается через инте
 
 ## Стек
 
-- Go 1.27.4+ (минимум зафиксирован в go.mod: патч-версия закрывает CVE stdlib, старее Go собирать не даст)
+- Go 1.27.4+ — минимум зафиксирован в go.mod (патч-версия закрывает CVE stdlib); более старый `go` сам скачает этот тулчейн (`GOTOOLCHAIN=auto`)
 - [`gopkg.in/telebot.v3`](https://github.com/tucnak/telebot) — Telegram bot framework
 - [`caarlos0/env/v11`](https://github.com/caarlos0/env) — env-конфиг
 - `log/slog` (stdlib) — structured logging
@@ -109,5 +109,6 @@ nftables, ubus) — снаружи, подключается через инте
 make test              # все тесты
 make build             # бинарь для текущей платформы
 make build-router      # cross-compile под AX3200 (ARM64 + strip)
-make lint              # go vet + опционально golangci-lint
+make lint              # go vet + golangci-lint (строгий, .golangci.yml)
+make fmt               # автоформат gofumpt + goimports
 ```

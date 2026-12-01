@@ -25,7 +25,8 @@ type OSFileReader struct{}
 func NewOSFileReader() *OSFileReader { return &OSFileReader{} }
 
 func (r *OSFileReader) ReadFile(_ context.Context, path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
+	// Пути — из конфига (DHCP_LEASES_PATH, THERMAL_ZONE_PATH), не от юзера.
+	data, err := os.ReadFile(path) //nolint:gosec // G304: см. выше
 	if err != nil {
 		return nil, fmt.Errorf("read file %s: %w", path, err)
 	}

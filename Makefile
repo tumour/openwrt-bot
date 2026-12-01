@@ -1,4 +1,4 @@
-.PHONY: build build-router test lint tidy run deploy
+.PHONY: build build-router test lint lint-install fmt tidy run deploy
 
 BIN_DIR := bin
 BIN     := $(BIN_DIR)/bot
@@ -18,14 +18,25 @@ build-router:
 test:
 	go test -race -count=1 ./...
 
+# Линтер обязателен; версия — единственный источник и для CI (ci.yml зовёт
+# make lint-install): другая версия = другой набор линтеров при default: all
+# (.golangci.yml) — локально зелено, в CI красно. Поставить нужную: make lint-install.
+GOLANGCI_VERSION := v2.15.0
+
 lint:
+	@command -v golangci-lint >/dev/null || \
+		{ echo "golangci-lint не установлен — make lint-install"; exit 1; }
+	@v="v$$(golangci-lint version --short)"; [ "$$v" = "$(GOLANGCI_VERSION)" ] || \
+		{ echo "golangci-lint $$v, нужен $(GOLANGCI_VERSION) — make lint-install"; exit 1; }
 	go vet ./...
-	gofmt -l . | grep . && exit 1 || true
-	@if command -v golangci-lint >/dev/null; then \
-		golangci-lint run ./...; \
-	else \
-		echo "golangci-lint not installed, skipped"; \
-	fi
+	golangci-lint run ./...
+
+lint-install:
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
+
+# Автоформат: gofumpt + goimports (настройки — в .golangci.yml).
+fmt:
+	golangci-lint fmt ./...
 
 tidy:
 	go mod tidy

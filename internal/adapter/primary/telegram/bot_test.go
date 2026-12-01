@@ -23,15 +23,15 @@ func newTestBot(t *testing.T, apiURL string) *Bot {
 		t.Fatalf("NewBot: %v", err)
 	}
 	b.bot.URL = apiURL
-	b.connectBackoff = backoff{min: time.Millisecond, max: 4 * time.Millisecond}
+	b.connectBackoff = backoff{minDelay: time.Millisecond, maxDelay: 4 * time.Millisecond}
 	return b
 }
 
 const getMeOK = `{"ok":true,"result":{"id":1,"is_bot":true,"username":"testbot"}}`
 
 func TestConnect_Success(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, getMeOK)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, getMeOK)
 	}))
 	defer srv.Close()
 
@@ -52,12 +52,12 @@ func TestConnect_Success(t *testing.T) {
 
 func TestConnect_RetriesUntilSuccess(t *testing.T) {
 	var served atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if served.Add(1) <= 2 {
-			fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"boom"}`)
+			_, _ = fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"boom"}`)
 			return
 		}
-		fmt.Fprint(w, getMeOK)
+		_, _ = fmt.Fprint(w, getMeOK)
 	}))
 	defer srv.Close()
 
@@ -73,17 +73,17 @@ func TestConnect_RetriesUntilSuccess(t *testing.T) {
 // Регрессия: отмена ctx обязана прерывать backoff-сон.
 func TestConnect_CtxCancelDuringSleep(t *testing.T) {
 	requested := make(chan struct{}, 1)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		select {
 		case requested <- struct{}{}:
 		default:
 		}
-		fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"boom"}`)
+		_, _ = fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"boom"}`)
 	}))
 	defer srv.Close()
 
 	b := newTestBot(t, srv.URL)
-	b.connectBackoff = backoff{min: 10 * time.Second, max: 10 * time.Second} // сон дольше теста
+	b.connectBackoff = backoff{minDelay: 10 * time.Second, maxDelay: 10 * time.Second} // сон дольше теста
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan bool, 1)
@@ -106,11 +106,11 @@ func TestConnect_CtxCancelDuringSleep(t *testing.T) {
 func TestConnect_AuthErrorKeepsRetrying(t *testing.T) {
 	var served atomic.Int32
 	twoServed := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if served.Add(1) == 2 {
 			close(twoServed)
 		}
-		fmt.Fprint(w, `{"ok":false,"error_code":401,"description":"Unauthorized"}`)
+		_, _ = fmt.Fprint(w, `{"ok":false,"error_code":401,"description":"Unauthorized"}`)
 	}))
 	defer srv.Close()
 
@@ -133,8 +133,8 @@ func TestConnect_AuthErrorKeepsRetrying(t *testing.T) {
 // Регрессия Stop-ловушки telebot: отмена ctx ДО дозвона обязана возвращать
 // Run без зависания (Stop() без запущенного Start() виснет навсегда).
 func TestRun_CancelBeforeConnected(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"boom"}`)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"boom"}`)
 	}))
 	defer srv.Close()
 
@@ -166,9 +166,9 @@ func TestRun_AnnouncesKeyboardToWhitelist(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/bottest/getMe":
-			fmt.Fprint(w, getMeOK)
+			_, _ = fmt.Fprint(w, getMeOK)
 		case "/bottest/setMyCommands":
-			fmt.Fprint(w, `{"ok":true,"result":true}`)
+			_, _ = fmt.Fprint(w, `{"ok":true,"result":true}`)
 		case "/bottest/sendMessage":
 			// telebot шлёт параметры JSON-телом; reply_markup внутри — строка с JSON.
 			var params struct {
@@ -177,7 +177,9 @@ func TestRun_AnnouncesKeyboardToWhitelist(t *testing.T) {
 			}
 			_ = json.NewDecoder(r.Body).Decode(&params)
 			var markup struct {
-				Keyboard [][]struct{ Text string } `json:"keyboard"`
+				Keyboard [][]struct {
+					Text string `json:"text"`
+				} `json:"keyboard"`
 			}
 			hasKeyboard := json.Unmarshal([]byte(params.ReplyMarkup), &markup) == nil &&
 				len(markup.Keyboard) > 0
@@ -187,15 +189,15 @@ func TestRun_AnnouncesKeyboardToWhitelist(t *testing.T) {
 			mu.Unlock()
 			// Первому юзеру — ошибка (не начинал чат): не должна помешать второму.
 			if params.ChatID == "42" {
-				fmt.Fprint(w, `{"ok":false,"error_code":403,"description":"Forbidden: bot was blocked"}`)
+				_, _ = fmt.Fprint(w, `{"ok":false,"error_code":403,"description":"Forbidden: bot was blocked"}`)
 				return
 			}
-			fmt.Fprint(w, `{"ok":true,"result":{"message_id":1,"chat":{"id":1}}}`)
+			_, _ = fmt.Fprint(w, `{"ok":true,"result":{"message_id":1,"chat":{"id":1}}}`)
 		case "/bottest/getUpdates":
 			time.Sleep(10 * time.Millisecond)
-			fmt.Fprint(w, `{"ok":true,"result":[]}`)
+			_, _ = fmt.Fprint(w, `{"ok":true,"result":[]}`)
 		default:
-			fmt.Fprint(w, `{"ok":true,"result":true}`)
+			_, _ = fmt.Fprint(w, `{"ok":true,"result":true}`)
 		}
 	}))
 	defer srv.Close()
@@ -205,7 +207,7 @@ func TestRun_AnnouncesKeyboardToWhitelist(t *testing.T) {
 		t.Fatalf("NewBot: %v", err)
 	}
 	b.bot.URL = srv.URL
-	b.connectBackoff = backoff{min: time.Millisecond, max: 4 * time.Millisecond}
+	b.connectBackoff = backoff{minDelay: time.Millisecond, maxDelay: 4 * time.Millisecond}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -250,17 +252,17 @@ func TestRun_HappyPathAndGracefulShutdown(t *testing.T) {
 		switch r.URL.Path {
 		case "/bottest/getMe":
 			gotGetMe.Store(true)
-			fmt.Fprint(w, getMeOK)
+			_, _ = fmt.Fprint(w, getMeOK)
 		case "/bottest/setMyCommands":
 			gotSetCommands.Store(true)
-			fmt.Fprint(w, `{"ok":true,"result":true}`)
+			_, _ = fmt.Fprint(w, `{"ok":true,"result":true}`)
 		case "/bottest/getUpdates":
 			gotGetUpdates.Store(true)
 			time.Sleep(20 * time.Millisecond) // имитация long-poll
-			fmt.Fprint(w, `{"ok":true,"result":[]}`)
+			_, _ = fmt.Fprint(w, `{"ok":true,"result":[]}`)
 		default:
 			t.Errorf("неожиданный вызов API: %s", r.URL.Path)
-			fmt.Fprint(w, `{"ok":true,"result":true}`)
+			_, _ = fmt.Fprint(w, `{"ok":true,"result":true}`)
 		}
 	}))
 	defer srv.Close()

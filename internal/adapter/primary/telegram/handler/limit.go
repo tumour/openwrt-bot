@@ -5,11 +5,12 @@ import (
 	"fmt"
 	"strconv"
 
+	tele "gopkg.in/telebot.v3"
+
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/middleware"
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/presenter"
 	"github.com/tumour/openwrt-bot/internal/app/device"
 	"github.com/tumour/openwrt-bot/internal/domain"
-	tele "gopkg.in/telebot.v3"
 )
 
 // Limit — handler команды /limit <mac> <КБ/с>. Тот же паттерн, что Ban, плюс
@@ -23,7 +24,8 @@ func NewLimit(uc *device.SetLimit) *Limit { return &Limit{uc: uc} }
 func (h *Limit) Handle(c tele.Context) error {
 	args := c.Args()
 	if len(args) < 2 {
-		return answer(c, "использование: <code>/limit aa:bb:cc:dd:ee:ff 512</code> — КБ/с на каждое направление", tele.ModeHTML)
+		return answer(c, "использование: <code>/limit aa:bb:cc:dd:ee:ff 512</code>"+
+			" — КБ/с на каждое направление", tele.ModeHTML)
 	}
 
 	mac, err := domain.NewMAC(args[0])

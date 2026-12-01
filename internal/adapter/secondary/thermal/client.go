@@ -42,5 +42,7 @@ func parseMilliCelsius(data []byte) (float64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("parse thermal value %q: %w", s, err)
 	}
-	return float64(milli) / 1000.0, nil
+	return float64(milli) / milliPerDegree, nil
 }
+
+const milliPerDegree = 1000.0

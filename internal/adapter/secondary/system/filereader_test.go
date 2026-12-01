@@ -12,7 +12,7 @@ func TestOSFileReader_OK(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.txt")
 	want := []byte("hello\nworld\n")
-	if err := os.WriteFile(path, want, 0644); err != nil {
+	if err := os.WriteFile(path, want, 0o600); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 

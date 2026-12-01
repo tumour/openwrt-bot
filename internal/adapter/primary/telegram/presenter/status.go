@@ -27,23 +27,32 @@ func Status(s status.Snapshot) string {
 	return b.String()
 }
 
+const day = 24 * time.Hour
+
 func uptime(d time.Duration) string {
-	days := int(d.Hours() / 24)
-	hours := int(d.Hours()) % 24
-	minutes := int(d.Minutes()) % 60
+	days := int(d / day)
+	hours := int(d % day / time.Hour)
+	minutes := int(d % time.Hour / time.Minute)
 	if days > 0 {
 		return fmt.Sprintf("%dd %02dh %02dm", days, hours, minutes)
 	}
 	return fmt.Sprintf("%02dh %02dm", hours, minutes)
 }
 
+const (
+	kbPerMB = 1024
+	kbPerGB = 1024 * kbPerMB
+)
+
 func kb(v uint64) string {
 	switch {
-	case v < 1024:
+	case v < kbPerMB:
 		return fmt.Sprintf("%d KB", v)
-	case v < 1024*1024:
-		return fmt.Sprintf("%.1f MB", float64(v)/1024)
+	// Граница — 1023.95 МБ, а не ровно ГБ: выше неё %.1f округлил бы
+	// до «1024.0 MB» вместо «1.00 GB».
+	case v < kbPerGB-kbPerMB/20:
+		return fmt.Sprintf("%.1f MB", float64(v)/kbPerMB)
 	default:
-		return fmt.Sprintf("%.2f GB", float64(v)/1024/1024)
+		return fmt.Sprintf("%.2f GB", float64(v)/kbPerGB)
 	}
 }

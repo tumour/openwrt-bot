@@ -39,10 +39,10 @@ func TestNewRate(t *testing.T) {
 }
 
 func TestRate_IsZero(t *testing.T) {
-	if !(Rate(0)).IsZero() {
+	if !Rate(0).IsZero() {
 		t.Error("Rate(0).IsZero() = false, want true")
 	}
-	if (Rate(512)).IsZero() {
+	if Rate(512).IsZero() {
 		t.Error("Rate(512).IsZero() = true, want false")
 	}
 }

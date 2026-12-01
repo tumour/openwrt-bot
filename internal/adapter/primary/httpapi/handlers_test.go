@@ -236,8 +236,8 @@ func TestInternalError_ClientAbortIsNotAnError(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
 	s := NewServer("127.0.0.1:0", logger, deps)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/devices", nil)
-	ctx, cancel := context.WithCancel(req.Context())
+	ctx, cancel := context.WithCancel(t.Context())
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/devices", nil)
 	cancel() // клиент ушёл до обработки
 	rec := httptest.NewRecorder()
 	s.srv.Handler.ServeHTTP(rec, req.WithContext(ctx))

@@ -12,7 +12,8 @@ Telegram-бот для управления домашними роутерам�
 
 ```bash
 make test          # go test -race -count=1 ./...
-make lint          # go vet + gofmt + golangci-lint (если установлен)
+make lint          # go vet + golangci-lint (строгий: .golangci.yml; версия = CI, ставится make lint-install)
+make fmt           # автоформат gofumpt + goimports
 make build         # бинарь под текущую платформу → bin/bot
 make build-router  # cross-compile ARM64 + strip → bin/bot-arm64 (роутеры aarch64)
 make run           # build + запуск локально (нужен env с BOT_TOKEN и т.д.)
@@ -45,6 +46,7 @@ Hexagonal / Ports & Adapters. Подробности и пошаговый ре�
 - **Только HTML-режим Telegram** (`tele.ModeHTML`) и `html.EscapeString` для внешних строк. Markdown в боте запрещён — необэкранированный `_` в имени speedtest-сервера уже ронял Edit (итерация 8 в ROADMAP).
 - Регистрация команды — одна строка в `commands()` в `router.go`: единый список питает и маршруты, и Telegram-меню (SetCommands).
 - `context.Context` первым параметром во всех use cases, портах и adapter-методах. Таймауты в handlers строятся от base-context из middleware (иначе ломается graceful shutdown).
+- Линтер — golangci-lint в режиме `default: all` (`.golangci.yml`). Выключить линтер — только строкой в конфиге с причиной; `//nolint:<линтер> // причина` — точечно, без причины не пройдёт nolintlint.
 - Тесты — только stdlib `testing`, моки пишутся руками рядом с тестом. Тесты слоёв подчиняются тому же dependency rule (archtest обходит и `_test.go`).
 - Зависимости: только стабильные релизы, никаких beta/rc без явного согласия пользователя.
 

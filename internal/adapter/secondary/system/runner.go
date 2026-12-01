@@ -47,7 +47,9 @@ type ExecRunner struct{}
 func NewExecRunner() *ExecRunner { return &ExecRunner{} }
 
 func (r *ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	// Единая точка exec (CLAUDE.md): argv без shell, имена утилит — константы
+	// адаптеров, аргументы — провалидированные value objects.
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: см. выше
 	// LC_ALL=C — сообщения утилит стабильно на английском: типизация ошибок
 	// по stderr (nftables) не должна зависеть от локали системы.
 	cmd.Env = append(os.Environ(), "LC_ALL=C")

@@ -4,10 +4,11 @@ import (
 	"context"
 	"fmt"
 
+	tele "gopkg.in/telebot.v3"
+
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/middleware"
 	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/presenter"
 	"github.com/tumour/openwrt-bot/internal/app/status"
-	tele "gopkg.in/telebot.v3"
 )
 
 // Status — handler для команды /status. Зависит только от use case (не от

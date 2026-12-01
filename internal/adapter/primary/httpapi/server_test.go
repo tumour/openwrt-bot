@@ -13,7 +13,20 @@ import (
 )
 
 // testLogger — slog в никуда: тестам важен поток управления, не вывод.
-func testLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+func testLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
+
+// listenLoopback занимает свободный порт на 127.0.0.1; закрытие — в t.Cleanup
+// (повторный Close после serve безвреден, ошибку не проверяем намеренно).
+func listenLoopback(t *testing.T) net.Listener {
+	t.Helper()
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	return ln
+}
 
 func testDeps() Deps {
 	return Deps{TelegramUp: func() bool { return true }}
@@ -22,26 +35,27 @@ func testDeps() Deps {
 // do прогоняет запрос через полный Handler сервера (роуты + access-лог).
 func do(s *Server, method, target string, body io.Reader) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	s.srv.Handler.ServeHTTP(rec, httptest.NewRequest(method, target, body))
+	s.srv.Handler.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), method, target, body))
 	return rec
 }
 
 func TestServe_ServesAndShutsDownGracefully(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
+	ln := listenLoopback(t)
 	s := NewServer(ln.Addr().String(), testLogger(), testDeps())
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- s.serve(ctx, ln) }()
 
-	resp, err := http.Get("http://" + ln.Addr().String() + healthPath)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+ln.Addr().String()+healthPath, nil)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("GET /health: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("status = %d, want 200", resp.StatusCode)
 	}
@@ -63,14 +77,9 @@ func TestServe_ServesAndShutsDownGracefully(t *testing.T) {
 
 // Занятый порт — класс config-ошибок: Run обязан вернуть ошибку сразу.
 func TestRun_ListenError(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	defer ln.Close()
-
+	ln := listenLoopback(t)
 	s := NewServer(ln.Addr().String(), testLogger(), testDeps())
-	if err := s.Run(context.Background()); err == nil {
+	if err := s.Run(t.Context()); err == nil {
 		t.Fatal("Run() = nil на занятом порту, want error")
 	}
 }

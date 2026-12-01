@@ -20,6 +20,7 @@ func (s *stubDirectSet) Add(_ context.Context, mac domain.MAC) error {
 	s.gotAdd = mac
 	return s.addErr
 }
+
 func (s *stubDirectSet) Remove(_ context.Context, mac domain.MAC) error {
 	s.gotRemove = mac
 	return s.removeErr

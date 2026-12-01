@@ -1,8 +1,9 @@
 package telegram
 
 import (
-	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/handler"
 	tele "gopkg.in/telebot.v3"
+
+	"github.com/tumour/openwrt-bot/internal/adapter/primary/telegram/handler"
 )
 
 // Handlers собирает все handlers, нужные боту. Передаются снаружи (composition
@@ -50,8 +51,11 @@ func commands(h Handlers) []command {
 		{"vpnon", "Вернуть устройство в VPN: /vpnon AA:BB:CC:DD:EE:FF", h.VPNOn.Handle, false},
 		{"limit", "Ограничить скорость: /limit AA:BB:CC:DD:EE:FF 512 (КБ/с)", h.Limit.Handle, false},
 		{"unlimit", "Снять лимит скорости: /unlimit AA:BB:CC:DD:EE:FF", h.Unlimit.Handle, false},
-		{"timer", "Таймер вручную: /timer AA:BB:CC:DD:EE:FF ban 45 (ban|unban|vpnoff|vpnon, минуты)", h.Timers.HandleSchedule, false},
-		{"start", "Привет + клавиатура управления", startHandler(h), false},
+		{
+			"timer", "Таймер вручную: /timer AA:BB:CC:DD:EE:FF ban 45 (ban|unban|vpnoff|vpnon, минуты)",
+			h.Timers.HandleSchedule, false,
+		},
+		{"start", "Привет + клавиатура управления", startHandler(), false},
 	}
 }
 
@@ -67,7 +71,7 @@ const greeting = "Роутер на связи 🛜\n\n" +
 	"отложенные по времени — в ⏰ Таймеры."
 
 // startHandler — /start: приветствие + установка постоянной клавиатуры.
-func startHandler(h Handlers) tele.HandlerFunc {
+func startHandler() tele.HandlerFunc {
 	return func(c tele.Context) error {
 		return c.Send(greeting, handler.MainKeyboard())
 	}

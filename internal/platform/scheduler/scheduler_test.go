@@ -214,9 +214,9 @@ func TestList_SortedByFireAt(t *testing.T) {
 	clk := newFakeClock()
 	s := New[testJob](clk, &fakeRunner{})
 	// ставим не по возрастанию задержки
-	s.Schedule(context.Background(), 30*time.Minute, testJob{"mid"})
-	s.Schedule(context.Background(), 5*time.Minute, testJob{"soon"})
-	s.Schedule(context.Background(), 60*time.Minute, testJob{"late"})
+	mustSchedule(t, s, 30*time.Minute, testJob{"mid"})
+	mustSchedule(t, s, 5*time.Minute, testJob{"soon"})
+	mustSchedule(t, s, 60*time.Minute, testJob{"late"})
 
 	views, _ := s.List(context.Background())
 	got := []string{views[0].Job.name, views[1].Job.name, views[2].Job.name}
@@ -336,7 +336,7 @@ func TestRun_ShutdownStopsTimersAndBlocksScheduling(t *testing.T) {
 	clk := newFakeClock()
 	runner := &fakeRunner{}
 	s := New[testJob](clk, runner)
-	s.Schedule(context.Background(), 10*time.Minute, testJob{"pending"})
+	mustSchedule(t, s, 10*time.Minute, testJob{"pending"})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -354,5 +354,14 @@ func TestRun_ShutdownStopsTimersAndBlocksScheduling(t *testing.T) {
 	// новые задачи не принимаются
 	if _, err := s.Schedule(context.Background(), time.Minute, testJob{"late"}); !errors.Is(err, ErrClosed) {
 		t.Errorf("Schedule after shutdown err = %v, want ErrClosed", err)
+	}
+}
+
+// mustSchedule ставит задачу и валит тест, если постановка не удалась: молча
+// проглоченная ошибка превратила бы проверку списка в проверку пустоты.
+func mustSchedule(t *testing.T, s *Scheduler[testJob], d time.Duration, j testJob) {
+	t.Helper()
+	if _, err := s.Schedule(t.Context(), d, j); err != nil {
+		t.Fatalf("Schedule(%v, %v): %v", d, j, err)
 	}
 }
