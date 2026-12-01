@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"errors"
+	"maps"
 	"sync"
 	"testing"
 	"time"
@@ -303,7 +304,7 @@ func TestConcurrent_ShutdownWaitsInFlightFires(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- s.Run(ctx) }()
 
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if _, err := s.Schedule(context.Background(), time.Millisecond, testJob{name: TaskID(i).String()}); err != nil {
 			t.Fatalf("Schedule: %v", err)
 		}
@@ -320,9 +321,7 @@ func TestConcurrent_ShutdownWaitsInFlightFires(t *testing.T) {
 		runner.mu.Lock()
 		defer runner.mu.Unlock()
 		out := make(map[string]int, len(runner.runs))
-		for k, v := range runner.runs {
-			out[k] = v
-		}
+		maps.Copy(out, runner.runs)
 		return out
 	}
 	before := snapshot()

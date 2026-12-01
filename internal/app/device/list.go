@@ -3,6 +3,7 @@ package device
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/tumour/openwrt-bot/internal/domain"
 )
@@ -64,19 +65,10 @@ func (uc *List) Execute(ctx context.Context, _ ListInput) (ListOutput, error) {
 	for _, d := range leases {
 		views = append(views, View{
 			Device: d,
-			Banned: macInSet(banned, d.MAC),
-			Direct: macInSet(direct, d.MAC),
+			Banned: slices.Contains(banned, d.MAC),
+			Direct: slices.Contains(direct, d.MAC),
 			Limit:  limits[d.MAC],
 		})
 	}
 	return ListOutput{Devices: views}, nil
-}
-
-func macInSet(set []domain.MAC, mac domain.MAC) bool {
-	for _, m := range set {
-		if m == mac {
-			return true
-		}
-	}
-	return false
 }

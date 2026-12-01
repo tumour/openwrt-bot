@@ -54,8 +54,7 @@ func (r *ExecRunner) Run(ctx context.Context, name string, args ...string) ([]by
 	out, err := cmd.Output()
 	if err != nil {
 		ee := &ExecError{Name: name, Args: args, Err: err}
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 			ee.Stderr = exitErr.Stderr
 		}
 		return nil, ee

@@ -11,7 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -152,8 +152,8 @@ func (s *Scheduler[J]) List(_ context.Context) ([]TaskView[J], error) {
 	}
 	s.mu.Unlock()
 
-	sort.Slice(views, func(i, j int) bool {
-		return views[i].FireAt.Before(views[j].FireAt)
+	slices.SortFunc(views, func(a, b TaskView[J]) int {
+		return a.FireAt.Compare(b.FireAt)
 	})
 	return views, nil
 }

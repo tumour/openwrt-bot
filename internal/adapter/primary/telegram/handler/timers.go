@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -286,12 +287,8 @@ func minutesMarkup(mac domain.MAC, action domain.Action) *tele.ReplyMarkup {
 		presets = append(presets, m.Data(presenter.MinutesLabel(mins), cbTimerSet, macStr, actStr, strconv.Itoa(mins)))
 	}
 	rows := make([]tele.Row, 0, len(presets)/3+2)
-	for i := 0; i < len(presets); i += 3 {
-		end := i + 3
-		if end > len(presets) {
-			end = len(presets)
-		}
-		rows = append(rows, m.Row(presets[i:end]...))
+	for row := range slices.Chunk(presets, 3) {
+		rows = append(rows, m.Row(row...))
 	}
 	rows = append(rows, m.Row(m.Data("⬅ Назад", cbTimerPick, macStr)))
 	m.Inline(rows...)

@@ -97,7 +97,7 @@ nftables, ubus) — снаружи, подключается через инте
 
 ## Стек
 
-- Go 1.23+
+- Go 1.27.4+ (минимум зафиксирован в go.mod: патч-версия закрывает CVE stdlib, старее Go собирать не даст)
 - [`gopkg.in/telebot.v3`](https://github.com/tucnak/telebot) — Telegram bot framework
 - [`caarlos0/env/v11`](https://github.com/caarlos0/env) — env-конфиг
 - `log/slog` (stdlib) — structured logging

@@ -73,8 +73,8 @@ func (c *Client) List(ctx context.Context) ([]domain.MAC, error) {
 // полный текст — сообщения слегка гуляют между версиями nftables; локаль
 // зафиксирована (LC_ALL=C в ExecRunner).
 func stderrContains(err error, keywords ...string) bool {
-	var ee *system.ExecError
-	if !errors.As(err, &ee) {
+	ee, ok := errors.AsType[*system.ExecError](err)
+	if !ok {
 		return false
 	}
 	s := strings.ToLower(string(ee.Stderr))

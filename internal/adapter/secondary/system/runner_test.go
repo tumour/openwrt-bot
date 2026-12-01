@@ -36,8 +36,8 @@ func TestExecRunner_Run_StderrInExecError(t *testing.T) {
 	r := NewExecRunner()
 	_, err := r.Run(context.Background(), "sh", "-c", "echo boom >&2; exit 3")
 
-	var ee *ExecError
-	if !errors.As(err, &ee) {
+	ee, ok := errors.AsType[*ExecError](err)
+	if !ok {
 		t.Fatalf("ожидалась *ExecError, got: %T %v", err, err)
 	}
 	if !strings.Contains(string(ee.Stderr), "boom") {

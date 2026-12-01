@@ -29,16 +29,14 @@ func New(ctx context.Context) (*Group, context.Context) {
 // у долгоживущих компонентов nil означает штатное завершение по уже
 // отменённому контексту, гасить остальных незачем.
 func (g *Group) Go(fn func() error) {
-	g.wg.Add(1)
-	go func() {
-		defer g.wg.Done()
+	g.wg.Go(func() {
 		if err := fn(); err != nil {
 			g.errOnce.Do(func() {
 				g.err = err
 				g.cancel()
 			})
 		}
-	}()
+	})
 }
 
 // Wait блокирует до завершения всех fn и возвращает первую ошибку или nil.

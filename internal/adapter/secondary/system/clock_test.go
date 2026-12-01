@@ -26,15 +26,15 @@ func TestClock_AfterFunc_Fires(t *testing.T) {
 }
 
 func TestClock_AfterFunc_StopPreventsFire(t *testing.T) {
-	var n int32
-	stop := NewClock().AfterFunc(50*time.Millisecond, func() { atomic.AddInt32(&n, 1) })
+	var n atomic.Int32
+	stop := NewClock().AfterFunc(50*time.Millisecond, func() { n.Add(1) })
 
 	if !stop() {
 		t.Fatal("stop() = false, ждём true для ещё не сработавшего таймера")
 	}
 	time.Sleep(80 * time.Millisecond)
 
-	if got := atomic.LoadInt32(&n); got != 0 {
+	if got := n.Load(); got != 0 {
 		t.Errorf("остановленный таймер сработал %d раз(а)", got)
 	}
 }

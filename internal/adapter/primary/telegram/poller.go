@@ -68,8 +68,7 @@ func (p *resilientPoller) Poll(b *tele.Bot, dest chan tele.Update, stop chan str
 			// это не оффлайн, а если мы БЫЛИ в оффлайне — это восстановление,
 			// и сетевой backoff больше неактуален (иначе эскалированные 60s
 			// пережили бы восстановление и растянули следующий свежий обрыв).
-			var flood tele.FloodError
-			if errors.As(err, &flood) && flood.RetryAfter > 0 {
+			if flood, ok := errors.AsType[tele.FloodError](err); ok && flood.RetryAfter > 0 {
 				if offline {
 					p.connected.Store(true)
 					p.logger.Info("telegram снова доступен")

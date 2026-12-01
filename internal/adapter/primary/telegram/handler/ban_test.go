@@ -21,14 +21,14 @@ type fakeCtx struct {
 }
 
 func (f *fakeCtx) Args() []string { return f.args }
-func (f *fakeCtx) Send(what interface{}, _ ...interface{}) error {
+func (f *fakeCtx) Send(what any, _ ...any) error {
 	f.sent = append(f.sent, fmt.Sprint(what))
 	return nil
 }
 
 // Get нужен middleware.BaseContext: фейк без обвязки бота возвращает nil,
 // и handler честно падает обратно на context.Background().
-func (f *fakeCtx) Get(string) interface{} { return nil }
+func (f *fakeCtx) Get(string) any { return nil }
 
 // stubNft — стаб device.MACSetPort: Ban-хендлеру нужен только Add.
 type stubNft struct{ addErr error }

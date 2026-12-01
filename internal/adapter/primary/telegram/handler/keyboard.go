@@ -31,6 +31,6 @@ func MainKeyboard() *tele.ReplyMarkup {
 // с markup. Прикрепляя клавиатуру к каждому текстовому ответу, чиним «кнопки
 // пропали — жми /start». Не для ответов с inline-кнопками (/list, /timers):
 // одно сообщение несёт один markup, а inline-ответы reply-панель и не сбивают.
-func answer(c tele.Context, text string, opts ...interface{}) error {
+func answer(c tele.Context, text string, opts ...any) error {
 	return c.Send(text, append(opts, MainKeyboard())...)
 }

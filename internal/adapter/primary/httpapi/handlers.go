@@ -115,8 +115,7 @@ func (s *Server) handleSetLimit(w http.ResponseWriter, r *http.Request) {
 	// Опечатка в поле у клиента должна всплыть 400-й, а не молчаливым нулём.
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			s.writeError(w, http.StatusRequestEntityTooLarge, "тело запроса слишком большое")
 			return
 		}

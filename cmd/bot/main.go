@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"os"
 
@@ -147,5 +148,12 @@ func run() error {
 		g.Go(func() error { return api.Run(gctx) })
 	}
 
-	return g.Wait()
+	err = g.Wait()
+	// Причина отмены NotifyContext называет сигнал (Go 1.26+): в `bot log`
+	// видно, что процесс остановили снаружи (procd stop/restart → terminated),
+	// а не что он упал сам.
+	if ctx.Err() != nil {
+		log.Info("остановка", "cause", context.Cause(ctx))
+	}
+	return err
 }
